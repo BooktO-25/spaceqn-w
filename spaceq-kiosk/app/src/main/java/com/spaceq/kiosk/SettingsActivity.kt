@@ -1,0 +1,161 @@
+package com.spaceq.kiosk
+
+import android.content.Intent
+import android.app.Activity
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+class SettingsActivity : Activity() {
+
+    private lateinit var overlayStatus: TextView
+
+    override fun onResume() {
+        super.onResume()
+        Foreground.onResume()
+        val ok = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        overlayStatus.text = if (ok) {
+            "Display over other apps: ALLOWED"
+        } else {
+            "Display over other apps: NOT ALLOWED - boot start and keep-on-top will not work on Android 10+"
+        }
+    }
+
+    override fun onPause() {
+        Foreground.onPause()
+        super.onPause()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        fun label(t: String) = TextView(this).apply {
+            text = t
+            textSize = 14f
+            setPadding(0, pad, 0, 4)
+        }
+
+        col.addView(TextView(this).apply {
+            text = "SpaceQ Kiosk"
+            textSize = 24f
+        })
+
+        col.addView(label("Page URL"))
+        val urlInput = EditText(this).apply {
+            setText(Prefs.url(this@SettingsActivity))
+            hint = "https://your-display-url"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        col.addView(urlInput)
+
+        col.addView(label("Auto-reload every N minutes (0 = off)"))
+        val reloadInput = EditText(this).apply {
+            setText(Prefs.reloadMinutes(this@SettingsActivity).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+        }
+        col.addView(reloadInput)
+
+        col.addView(label("Settings PIN (blank = no PIN)"))
+        val pinInput = EditText(this).apply {
+            setText(Prefs.pin(this@SettingsActivity))
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine()
+        }
+        col.addView(pinInput)
+
+        val bootBox = CheckBox(this).apply {
+            text = "Start automatically on boot"
+            isChecked = Prefs.startOnBoot(this@SettingsActivity)
+        }
+        col.addView(bootBox)
+
+        val keepBox = CheckBox(this).apply {
+            text = "Keep on top (relaunch if someone opens another app)"
+            isChecked = Prefs.keepOnTop(this@SettingsActivity)
+        }
+        col.addView(keepBox)
+
+        overlayStatus = TextView(this).apply { textSize = 13f }
+        col.addView(overlayStatus)
+
+        val save = Button(this).apply { text = "Save & Start" }
+        col.addView(save)
+
+        if (Build.VERSION.SDK_INT >= 23) {
+            col.addView(Button(this).apply {
+                text = "Allow 'Display over other apps' (needed for boot start on Android 10+)"
+                setOnClickListener {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            })
+        }
+
+        col.addView(Button(this).apply {
+            text = "Clear cache & cookies"
+            setOnClickListener {
+                WebView(this@SettingsActivity).apply { clearCache(true); destroy() }
+                CookieManager.getInstance().removeAllCookies(null)
+                WebStorage.getInstance().deleteAllData()
+                Toast.makeText(this@SettingsActivity, "Cleared", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        save.setOnClickListener {
+            var u = urlInput.text.toString().trim()
+            if (u.isEmpty()) {
+                urlInput.error = "Enter a URL"
+                return@setOnClickListener
+            }
+            if (!u.contains("://")) u = "https://$u"
+            val minutes = reloadInput.text.toString().toIntOrNull() ?: 0
+            Prefs.save(
+                this, u, minutes, pinInput.text.toString(),
+                bootBox.isChecked, keepBox.isChecked
+            )
+            Foreground.syncService(this)
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            finish()
+        }
+
+        setContentView(
+            ScrollView(this).apply {
+                addView(
+                    col,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+        )
+    }
+}
