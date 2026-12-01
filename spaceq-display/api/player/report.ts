@@ -1,6 +1,6 @@
-import { firestoreCommit, firestoreRequest, getFirebaseProjectId } from '../_lib/firebaseAdmin';
-import { av, bv, fieldSeg, FsValue, iv, mv, sv, tv } from '../_lib/firestoreValues';
-import { authenticatePlayer, rejectAuth, RequestLike, ResponseLike } from '../_lib/playerAuth';
+import { firestoreCommit, firestoreRequest, getFirebaseProjectId } from '../_lib/firebaseAdmin.js';
+import { av, bv, fieldSeg, FsValue, iv, mv, sv, tv } from '../_lib/firestoreValues.js';
+import { authenticatePlayer, rejectAuth, RequestLike, ResponseLike } from '../_lib/playerAuth.js';
 
 /**
  * POST /api/player/report  (every ~60 s from each SpaceQ Player)

@@ -1,6 +1,6 @@
-import { firestoreCommit, getFirebaseProjectId } from '../_lib/firebaseAdmin';
-import { av, iv, sv } from '../_lib/firestoreValues';
-import { header, hashToken, newToken, RequestLike, ResponseLike } from '../_lib/playerAuth';
+import { firestoreCommit, getFirebaseProjectId } from '../_lib/firebaseAdmin.js';
+import { av, iv, sv } from '../_lib/firestoreValues.js';
+import { header, hashToken, newToken, RequestLike, ResponseLike } from '../_lib/playerAuth.js';
 
 /**
  * POST /api/player/register
