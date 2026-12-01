@@ -342,7 +342,13 @@ class SyncEngine(
         repeat(6) {
             val batch = if (active != null) playLog.nextBatch() else null
             val ack = pendingAck
+            val (cloudFiles, cloudBytes) = media.cloudUsage()
             val body = JSONObject().put("status", statusJson())
+            if (cloudFiles > 0 || cloudBytes > 0) {
+                val tz = active?.timezone ?: "Asia/Kolkata"
+                body.put("cloud", JSONObject().put("n", cloudFiles).put("b", cloudBytes)
+                    .put("day", ScheduleResolver.localDay(tz, TrustedClock.now())))
+            }
             if (batch != null) body.put("batchId", batch.batchId).put("plays", batch.plays)
             if (ack != null) body.put("syncAck", ack)
             when (val r = api.report(cred, body)) {
@@ -350,6 +356,7 @@ class SyncEngine(
                     lastReportOkAt = System.currentTimeMillis()
                     revokeCount = 0
                     if (batch != null) playLog.confirm(batch.batchId)
+                    if (cloudFiles > 0 || cloudBytes > 0) media.cloudReported(cloudFiles, cloudBytes)
                     if (ack != null) { ackPrefs.edit().putString("acked", ack).apply(); if (pendingAck == ack) pendingAck = null }
                     if (batch == null || batch.plays.length() < PlayLog.BATCH_SIZE) return
                 }

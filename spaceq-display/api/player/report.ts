@@ -167,6 +167,15 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       transforms.push({ fieldPath: `${base}.p`, increment: iv(a.p) });
       if (a.s > 0) transforms.push({ fieldPath: `${base}.s`, increment: iv(a.s) });
     }
+    // Cloudinary downloads made by this TV, per day (files + bytes), for the usage screen.
+    const cloud = body.cloud && typeof body.cloud === 'object' ? body.cloud as Record<string, unknown> : null;
+    if (cloud && DAY_RE.test(str(cloud.day, 10))) {
+      const n = num(cloud.n, 100_000);
+      const b = num(cloud.b, 1e12);
+      const base = `cloudStats.${fieldSeg(str(cloud.day, 10))}`;
+      if (n > 0) transforms.push({ fieldPath: `${base}.n`, increment: iv(n) });
+      if (b > 0) transforms.push({ fieldPath: `${base}.b`, increment: iv(b) });
+    }
     if (Object.keys(statsFields).length) {
       fields.playStats = mv(Object.fromEntries(Object.entries(statsFields).map(([day, f]) => [day, mv(f)])));
     }

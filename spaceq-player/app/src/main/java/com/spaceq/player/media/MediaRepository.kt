@@ -28,6 +28,31 @@ enum class AssetState { READY, DOWNLOADING, PENDING, FAILED, ONLINE_ONLY }
  *  - Files no longer referenced are removed only after the new manifest is active.
  */
 class MediaRepository(context: Context, private val http: OkHttpClient) {
+    /** Cloudinary requests made by this TV, kept until the next report confirms them. */
+    private val cloudPrefs = context.getSharedPreferences("player_cloud_usage", Context.MODE_PRIVATE)
+
+    @Synchronized
+    private fun countCloud(files: Int, bytes: Long, url: String) {
+        if (!url.contains("cloudinary.com")) return
+        cloudPrefs.edit()
+            .putInt("n", cloudPrefs.getInt("n", 0) + files)
+            .putLong("b", cloudPrefs.getLong("b", 0L) + bytes)
+            .apply()
+    }
+
+    /** Unreported totals: (files downloaded, bytes transferred). */
+    @Synchronized
+    fun cloudUsage(): Pair<Int, Long> = cloudPrefs.getInt("n", 0) to cloudPrefs.getLong("b", 0L)
+
+    /** Subtracts what the CMS has stored. */
+    @Synchronized
+    fun cloudReported(files: Int, bytes: Long) {
+        cloudPrefs.edit()
+            .putInt("n", (cloudPrefs.getInt("n", 0) - files).coerceAtLeast(0))
+            .putLong("b", (cloudPrefs.getLong("b", 0L) - bytes).coerceAtLeast(0L))
+            .apply()
+    }
+
     private val dir = File(context.filesDir, "media").apply { mkdirs() }
     private val indexFile = File(dir, "index.json")
     /** key -> verified byte size */
@@ -105,17 +130,23 @@ class MediaRepository(context: Context, private val http: OkHttpClient) {
                 val expectedTotal = if (remaining >= 0) (if (append) existing + remaining else remaining) else -1L
                 ensureSpace(if (expectedTotal > 0) expectedTotal else c.sizeBytes, keepKeys)
 
-                FileOutputStream(part, append).use { out ->
-                    body.byteStream().use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
+                var transferred = 0L
+                try {
+                    FileOutputStream(part, append).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                transferred += n
+                            }
                         }
+                        out.flush()
+                        out.fd.sync()
                     }
-                    out.flush()
-                    out.fd.sync()
+                } finally {
+                    countCloud(0, transferred, c.url) // bytes count even if the download broke off
                 }
                 val got = part.length()
                 if (expectedTotal >= 0 && got != expectedTotal) throw DownloadError("incomplete: $got of $expectedTotal bytes")
@@ -129,6 +160,7 @@ class MediaRepository(context: Context, private val http: OkHttpClient) {
             if (!part.renameTo(target)) throw DownloadError("could not finalise file")
             index[k] = target.length()
             saveIndex()
+            countCloud(1, 0, c.url)
             states[k] = AssetState.READY
             errors.remove(k); failCount.remove(k); nextAttemptAt.remove(k)
             AppLog.i("Downloaded ${c.title.ifBlank { c.id }} (${target.length() / 1024} KB)")

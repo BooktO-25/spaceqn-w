@@ -7,6 +7,7 @@ import {
   FolderOpen,
   ListMusic,
   PlaySquare,
+  Cloud,
   ShieldCheck,
   User,
   Users,
@@ -74,6 +75,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const systemItems = [
     { id: 'player', label: 'Live Edge Player', icon: PlaySquare },
+    ...(userProfile?.role === 'BUSINESS_OWNER' || userProfile?.role === 'SUPER_ADMIN'
+      ? [{ id: 'cloudinary', label: 'Cloudinary Usage', icon: Cloud }]
+      : []),
   ];
 
   return (

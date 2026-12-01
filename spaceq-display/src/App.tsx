@@ -28,6 +28,7 @@ import { PlayerView } from './components/PlayerView';
 import { TeamView } from './components/TeamView';
 import { AnnouncementView } from './components/AnnouncementView';
 import { FeatureEditorView } from './components/FeatureEditorView';
+import { CloudinaryUsageView } from './components/CloudinaryUsageView';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { ShieldOff } from 'lucide-react';
 import { useOfflineAlerts, notificationsGranted, requestNotificationPermission } from './lib/useOfflineAlerts';
@@ -709,6 +710,10 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
               onLaunch={handleLaunchBroadcast}
               onLand={handleLandBroadcast}
             />
+          )}
+
+          {activeTab === 'cloudinary' && (
+            <CloudinaryUsageView devices={bizDevices} darkMode={darkMode} />
           )}
 
           {activeTab === 'player' && (
