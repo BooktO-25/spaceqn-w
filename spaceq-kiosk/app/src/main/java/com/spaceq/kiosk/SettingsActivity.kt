@@ -99,6 +99,69 @@ class SettingsActivity : Activity() {
         }
         col.addView(cacheInfo)
 
+        col.addView(label("Known Wi-Fi networks (joined automatically when there is no internet)"))
+        val wifiBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(wifiBox)
+        val wifiStatus = TextView(this).apply { textSize = 13f }
+
+        fun refreshWifi() {
+            wifiBox.removeAllViews()
+            for (n in WifiHelper.list(this)) {
+                wifiBox.addView(Button(this).apply {
+                    text = "Remove: ${n.ssid}"
+                    setOnClickListener {
+                        val rest = WifiHelper.list(this@SettingsActivity).filter { it.ssid != n.ssid }
+                        WifiHelper.save(this@SettingsActivity, rest)
+                        refreshWifi()
+                    }
+                })
+            }
+            wifiStatus.text = WifiHelper.lastStatus
+        }
+
+        val ssidInput = EditText(this).apply {
+            hint = "Wi-Fi name (SSID)"
+            setSingleLine()
+        }
+        val passInput = EditText(this).apply {
+            hint = "Password (blank = open network)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine()
+        }
+        col.addView(ssidInput)
+        col.addView(passInput)
+        col.addView(Button(this).apply {
+            text = "Add Wi-Fi"
+            setOnClickListener {
+                val s = ssidInput.text.toString().trim()
+                val p = passInput.text.toString()
+                if (s.isEmpty()) {
+                    ssidInput.error = "Enter the Wi-Fi name"
+                    return@setOnClickListener
+                }
+                if (p.isNotEmpty() && p.length < 8) {
+                    passInput.error = "At least 8 characters"
+                    return@setOnClickListener
+                }
+                val next = WifiHelper.list(this@SettingsActivity).filter { it.ssid != s } + KnownWifi(s, p)
+                WifiHelper.save(this@SettingsActivity, next)
+                ssidInput.setText("")
+                passInput.setText("")
+                refreshWifi()
+            }
+        })
+        col.addView(wifiStatus)
+        col.addView(Button(this).apply {
+            text = "Open Android Wi-Fi settings"
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        })
+        refreshWifi()
+
         val bootBox = CheckBox(this).apply {
             text = "Start automatically on boot"
             isChecked = Prefs.startOnBoot(this@SettingsActivity)

@@ -27,3 +27,13 @@ Push to `uat`. GitHub Actions builds the APK and publishes it as a GitHub Releas
     restores its saved playlist snapshot, so a screen that reboots offline keeps playing.
   - The very first launch needs internet.
 - "Reset web data" in Settings also wipes the pairing, so use it only to re-pair a screen.
+
+## Wi-Fi (known networks / host hotspot)
+- Settings > Known Wi-Fi networks: add a name and password (for example one shared hotspot name
+  that every host uses). A check runs every minute; if the TV has no internet it tries to join them.
+- The moment internet works again, the app runs a media sync right away.
+- Android 9 and below: the app joins the network itself.
+- Android 10 and above: Google blocks apps from switching networks, so the app registers the
+  networks as suggestions and Android joins them when in range. Android may ask for approval once
+  (Android settings > Apps > SpaceQ Kiosk), and it may not switch away from a Wi-Fi that is
+  connected but dead; "Open Android Wi-Fi settings" in Settings is the manual fallback.

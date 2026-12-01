@@ -6,5 +6,6 @@ class KioskApp : Application() {
     override fun onCreate() {
         super.onCreate()
         MediaCache.init(this)
+        WifiHelper.startWatch(this)
     }
 }

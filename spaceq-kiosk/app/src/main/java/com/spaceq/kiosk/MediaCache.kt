@@ -219,6 +219,11 @@ object MediaCache {
         }
     }
 
+    /** Run a sync pass now (called when internet comes back). */
+    fun syncNow() {
+        if (started) worker.execute { sweep() }
+    }
+
     fun usedBytes(): Long = synchronized(lock) { entries.values.sumOf { it.size } }
 
     fun fileCount(): Int = synchronized(lock) { entries.size }
