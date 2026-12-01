@@ -82,6 +82,7 @@ object MediaCache {
     @Volatile private var lastSyncAt = 0L
     @Volatile private var evSeq = 0L
     private val worker = Executors.newSingleThreadExecutor()
+    private val verifier = Executors.newSingleThreadExecutor()   // checksums never block downloads
     private val main = Handler(Looper.getMainLooper())
     private val rev = Regex("([?&])spaceq_v=([^&#]*)")
 
@@ -106,7 +107,9 @@ object MediaCache {
             load()
             started = true
         }
-        worker.execute { sweep() }
+        // First pass: housekeeping only (no checksums) so start-up and page load stay light.
+        worker.execute { sweep(skipHash = true) }
+        main.postDelayed({ worker.execute { sweep() } }, 120_000L)
         main.postDelayed(syncTick, SYNC_MS)
     }
 
@@ -126,7 +129,11 @@ object MediaCache {
     private fun revOf(url: String): String? =
         rev.find(url)?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }
 
-    private fun norm(r: String?): String? = r?.let { try { URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it } }
+    /** Compare revisions by their letters and digits only, so URL-encoding differences (%3A, +, space) never matter. */
+    private fun norm(r: String?): String? = r?.let {
+        val d = try { URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it }
+        d.filter { c -> c.isLetterOrDigit() }
+    }
 
     private fun sameRev(a: String?, b: String?): Boolean = a == null || b == null || norm(a) == norm(b)
 
@@ -658,9 +665,8 @@ object MediaCache {
 
     private class Check(val key: String, val file: String, val savedAt: Long)
 
-    private fun sweep(full: Boolean = false) {
+    private fun sweep(full: Boolean = false, skipHash: Boolean = false) {
         if (!started) return
-        try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
         val now = System.currentTimeMillis()
         val toFetch = ArrayList<String>()
         val checks = ArrayList<Check>()
@@ -682,7 +688,9 @@ object MediaCache {
                         e.status = "corrupted"; changes++
                         eventLocked("file_corrupted", e.key, "size mismatch")
                     }
-                } else if (e.status == "ok" && (full || e.sha.isEmpty() || now - e.verifiedAt > VERIFY_MS)) {
+                } else if (!skipHash && e.status == "ok" &&
+                    (full || e.sha.isEmpty() || now - e.verifiedAt > VERIFY_MS)
+                ) {
                     checks.add(Check(e.key, e.file, e.savedAt))
                 }
                 if (a != null) {
@@ -712,28 +720,6 @@ object MediaCache {
                 val e = entries[k]
                 if ((e == null || e.status == "corrupted") && k !in inflight) toFetch.add(k)
             }
-            saveLocked()
-        }
-
-        // Checksums are computed outside the lock so playback is never blocked by a slow disk.
-        for (c in checks) {
-            val h = sha256Of(File(dir, c.file))
-            synchronized(lock) {
-                val e = entries[c.key] ?: return@synchronized
-                if (e.file != c.file || e.savedAt != c.savedAt) return@synchronized // replaced meanwhile
-                if (h == null) return@synchronized
-                if (e.sha.isEmpty()) {
-                    e.sha = h; e.verifiedAt = now
-                } else if (e.sha == h) {
-                    e.verifiedAt = now
-                } else {
-                    e.status = "corrupted"; changes++
-                    eventLocked("file_corrupted", e.key, "checksum mismatch")
-                    toFetch.add(e.key)
-                }
-            }
-        }
-        synchronized(lock) {
             lastSyncAt = System.currentTimeMillis()
             if (changes > 0) eventLocked("sync_completed", "", "$changes change(s)")
             saveLocked()
@@ -741,6 +727,31 @@ object MediaCache {
         toFetch.distinct().forEach { k ->
             val corrupted = synchronized(lock) { entries[k]?.status == "corrupted" }
             requestKey(k, meta[k]?.rev, corrupted)
+        }
+        // Checksums run on their own low-priority thread, so downloads and playback are never held up.
+        if (checks.isNotEmpty()) verifier.execute { verify(checks, now) }
+    }
+
+    private fun verify(checks: List<Check>, now: Long) {
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
+        for (c in checks) {
+            val h = sha256Of(File(dir, c.file)) ?: continue
+            var refetch = false
+            synchronized(lock) {
+                val e = entries[c.key] ?: return@synchronized
+                if (e.file != c.file || e.savedAt != c.savedAt) return@synchronized // replaced meanwhile
+                if (e.sha.isEmpty()) {
+                    e.sha = h; e.verifiedAt = now
+                } else if (e.sha == h) {
+                    e.verifiedAt = now
+                } else {
+                    e.status = "corrupted"
+                    eventLocked("file_corrupted", e.key, "checksum mismatch")
+                    refetch = true
+                }
+                saveLocked()
+            }
+            if (refetch) requestKey(c.key, meta[c.key]?.rev, true)
         }
     }
 
