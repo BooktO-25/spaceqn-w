@@ -313,9 +313,16 @@ export const KioskDisplay: React.FC = () => {
   // This runs in the background and never blocks current playback.
   useEffect(() => {
     if (!device?.businessId) return;
+    const urls: string[] = [];
     for (const item of contents) {
       if (item.type !== 'IMAGE' && item.type !== 'VIDEO') continue;
+      urls.push(item.url);
       try { (window as any).SpaceQNative?.cacheMedia?.(item.url); } catch {}
+    }
+    // Tell the native player the full assigned list so it can delete files that are
+    // no longer assigned. Skipped when empty so a transient empty state never wipes the cache.
+    if (urls.length > 0) {
+      try { (window as any).SpaceQNative?.setAssignedMedia?.(JSON.stringify(urls)); } catch {}
     }
   }, [device?.businessId, contents]);
 
@@ -406,6 +413,11 @@ export const KioskDisplay: React.FC = () => {
   // --- Render states ---
 
   if (!deviceId || device === undefined) {
+    // A screen that has played before never shows a status message: plain black until it
+    // restores its saved playlist (instant) or reconnects.
+    let hasSavedCycle = false;
+    try { hasSavedCycle = !!localStorage.getItem(OFFLINE_SNAPSHOT_KEY); } catch {}
+    if (hasSavedCycle) return <div className="fixed inset-0 bg-black" />;
     return (
       <div className="fixed inset-0 bg-black text-white flex flex-col items-center justify-center gap-4">
         <Tv className="w-10 h-10 text-slate-500 animate-pulse" />
