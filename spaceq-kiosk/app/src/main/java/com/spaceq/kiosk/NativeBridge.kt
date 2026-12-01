@@ -11,22 +11,19 @@ class NativeBridge {
         if (url != null) MediaCache.request(url)
     }
 
+    /** JSON array of URL strings or {u, id, t, v} objects. */
     @JavascriptInterface
     fun setAssignedMedia(json: String?) {
         MediaCache.setAssigned(json)
     }
 
-    /** What is stored on this TV: used/limit bytes and one entry per file (u = url, s = size, at = saved time). */
+    /** The player reports each file it puts on screen so it is never deleted while playing. */
     @JavascriptInterface
-    fun getCacheInfo(): String {
-        val files = JSONArray()
-        MediaCache.listStored().forEach {
-            files.put(JSONObject().put("u", it.url).put("s", it.size).put("at", it.savedAt))
-        }
-        return JSONObject()
-            .put("usedBytes", MediaCache.usedBytes())
-            .put("limitBytes", MediaCache.limitMb().toLong() * 1024L * 1024L)
-            .put("files", files)
-            .toString()
+    fun setNowPlaying(url: String?) {
+        MediaCache.markPlaying(url)
     }
+
+    /** What is stored on this TV, validated. Contains no storage URLs. */
+    @JavascriptInterface
+    fun getCacheInfo(): String = MediaCache.snapshot(200, 30).toString()
 }
