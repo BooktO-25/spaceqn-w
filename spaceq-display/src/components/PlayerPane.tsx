@@ -26,19 +26,42 @@ interface PlayerPaneProps {
 // 1x1 black pixel: stops the browser/WebView drawing its own white play-icon placeholder.
 const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
-// Signage video must never sit paused or stalled: retry play, and reload after errors/stalls.
+// Signage video must never sit paused or stalled: retry play, and reload after errors/real stalls.
+// Returns a cleanup (React 19 callback-ref cleanup). When the slot changes, React removes the
+// old <video>; without this cleanup the 'pause' handler restarted the removed video, so every
+// past slot kept decoding off-screen until the TV ran out of hardware decoders and went black.
 function keepVideoPlaying(v: HTMLVideoElement | null) {
-  if (!v || (v as any).__keep) return;
-  (v as any).__keep = true;
-  const play = () => { v.play().catch(() => {}); };
-  let stallTimer: number | undefined;
+  if (!v) return;
+  const ac = new AbortController();
+  const on = (ev: string, fn: () => void) => v.addEventListener(ev, fn, { signal: ac.signal });
+  const timers = new Set<number>();
+  const later = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => { timers.delete(id); if (v.isConnected) fn(); }, ms);
+    timers.add(id);
+    return id;
+  };
+  const play = () => { if (v.isConnected) v.play().catch(() => {}); };
   const reload = () => { try { v.load(); } catch {} play(); };
-  v.addEventListener('loadeddata', play);
-  v.addEventListener('canplay', play);
-  v.addEventListener('pause', () => { if (!v.ended) setTimeout(play, 300); });
-  v.addEventListener('error', () => { window.setTimeout(reload, 3000); });
-  v.addEventListener('stalled', () => { window.clearTimeout(stallTimer); stallTimer = window.setTimeout(reload, 8000); });
-  v.addEventListener('playing', () => window.clearTimeout(stallTimer));
+  let stallTimer: number | undefined;
+  on('loadeddata', play);
+  on('canplay', play);
+  on('pause', () => { if (!v.ended) later(play, 300); });
+  on('error', () => { later(reload, 3000); });
+  // 'stalled' also fires while playback continues from buffer, so only reload if the
+  // picture really stopped moving.
+  on('stalled', () => {
+    if (stallTimer !== undefined) { window.clearTimeout(stallTimer); timers.delete(stallTimer); }
+    const t = v.currentTime;
+    stallTimer = later(() => { if (v.currentTime === t) reload(); }, 8000);
+  });
+  on('playing', () => { if (stallTimer !== undefined) { window.clearTimeout(stallTimer); timers.delete(stallTimer); } });
+  return () => {
+    ac.abort();
+    timers.forEach(id => window.clearTimeout(id));
+    timers.clear();
+    // Release the decoder and stop the download for the removed video.
+    try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
+  };
 }
 
 export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart, onAssetPlay }) => {
