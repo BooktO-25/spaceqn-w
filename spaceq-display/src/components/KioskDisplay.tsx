@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { doc, onSnapshot, setDoc, updateDoc, increment } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc, increment, deleteField, FieldPath } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Device, Playlist, ContentItem } from '../types';
 import { PlayerView } from './PlayerView';
@@ -8,7 +8,6 @@ import { Tv, Copy, CheckCircle2, Maximize } from 'lucide-react';
 import QRCode from 'qrcode';
 
 const STORAGE_KEY = 'spaceq_device_id';
-const DEVICE_TOKEN_KEY = 'spaceq_device_token_v1';
 const APP_VERSION = 'v2.2.2-kiosk';
 const OFFLINE_SNAPSHOT_KEY = 'spaceq_offline_cycle_v1';
 
@@ -31,17 +30,6 @@ function subtractPlayLog(current: PlayLog, sent: PlayLog): PlayLog {
     }
   }
   return out;
-}
-
-function generateDeviceToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function hashDeviceToken(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function generateCode(): string {
@@ -79,7 +67,6 @@ export const KioskDisplay: React.FC = () => {
   // Used only when the device is explicitly deleted/unpaired from the dashboard.
   const resetPairing = () => {
     localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(DEVICE_TOKEN_KEY);
     setDeviceId(null);
     setDevice(undefined);
     setAssignedPlaylists([]);
@@ -106,9 +93,6 @@ export const KioskDisplay: React.FC = () => {
 
     let cancelled = false;
     const create = async () => {
-      // Generate a per-install secret. Only its SHA-256 digest is stored remotely.
-      const deviceToken = generateDeviceToken();
-      const deviceTokenHash = await hashDeviceToken(deviceToken);
       // Extremely small chance of collision on a 6-digit code; retry a
       // couple of times with a fresh code if the doc somehow already exists.
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -119,7 +103,6 @@ export const KioskDisplay: React.FC = () => {
           await setDoc(ref, {
             id: code,
             pairingCode: code,
-            deviceTokenHash,
             name: 'Unpaired Display',
             businessId: '',
             locationId: '',
@@ -134,7 +117,6 @@ export const KioskDisplay: React.FC = () => {
           }, { merge: false });
           if (cancelled) return;
           localStorage.setItem(STORAGE_KEY, code);
-          localStorage.setItem(DEVICE_TOKEN_KEY, deviceToken);
           setDeviceId(code);
           return;
         } catch (err) {
@@ -292,12 +274,12 @@ export const KioskDisplay: React.FC = () => {
 
   // 4. Subscribe to content referenced by all assigned playlists, by exact ID.
   useEffect(() => {
-    const contentIds: string[] = Array.from(new Set<string>([
-      ...assignedPlaylists
+    const contentIds: string[] = Array.from(new Set<string>(
+      assignedPlaylists
         .flatMap(p => p.items || [])
         .map(i => i.contentId)
-        .filter((id): id is string => Boolean(id)),
-    ]));
+        .filter((id): id is string => Boolean(id))
+    ));
 
     // Prune content that is no longer referenced by any active playlist.
     // This prevents deleted/replaced content from surviving in player memory.
@@ -365,41 +347,6 @@ export const KioskDisplay: React.FC = () => {
     }
   }, [device?.businessId, contents]);
 
-  // 5. Heartbeat + playback telemetry. The kiosk is unauthenticated, so
-  // Firestore rules intentionally allow only the specific fields touched
-  // below (see firestore.rules — the heartbeat rule's allowed-field list).
-  // Playback time is conservative: only time the player was actually
-  // showing that item counts, and it's capped so a stuck clock can't
-  // credit runaway numbers.
-  const playbackRef = useRef<{ contentId: string; title: string; durationSeconds: number; startedAtMs: number } | null>(null);
-  const playbackFlushInFlightRef = useRef(false);
-
-  const flushPlaybackTelemetry = async (countPlay: boolean, resetClock: boolean = true) => {
-    if (!deviceId || !playbackRef.current || playbackFlushInFlightRef.current) return;
-    const current = playbackRef.current;
-    const elapsed = Math.max(0, Math.min((Date.now() - current.startedAtMs) / 1000, Math.max(current.durationSeconds + 5, 10)));
-    if (elapsed < 0.25) return;
-
-    playbackFlushInFlightRef.current = true;
-    try {
-      await updateDoc(doc(db, 'devices', deviceId), {
-        totalPlaybackSeconds: increment(Math.round(elapsed * 10) / 10),
-        ...(countPlay ? { totalPlaybackCount: increment(1) } : {}),
-        lastPlaybackAt: new Date().toISOString(),
-        lastPlayedContentId: current.contentId,
-        lastPlayedContentTitle: current.title,
-        lastPlaybackDurationSeconds: Math.round(elapsed * 10) / 10,
-      });
-      if (resetClock && playbackRef.current?.contentId === current.contentId) {
-        playbackRef.current = { ...current, startedAtMs: Date.now() };
-      }
-    } catch (err) {
-      console.warn('Playback telemetry failed (requires the extended Firestore rule — see docs):', err);
-    } finally {
-      playbackFlushInFlightRef.current = false;
-    }
-  };
-
   useEffect(() => {
     try { (window as any).SpaceQNative?.setDeviceInfo?.(deviceId || '', device?.name || ''); } catch {}
   }, [deviceId, device?.name]);
@@ -461,28 +408,76 @@ export const KioskDisplay: React.FC = () => {
     if (!sync && Object.keys(plays).length === 0) return;
     reportInFlightRef.current = true;
     try {
-      const res = await fetch('/api/devices/media-report', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${deviceToken}` },
-        body: JSON.stringify({ deviceId, plays, sync: sync ? { ...sync, __sig: undefined } : null }),
-      });
-      try { (window as any).SpaceQNative?.setCmsStatus?.(res.ok); } catch {}
-      if (res.ok) {
-        localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(subtractPlayLog(readPlayLog(), plays)));
-        if (sync) {
-          syncSigRef.current = (sync as any).__sig;
-          syncSentAtRef.current = Date.now();
-          if ((sync as any).events) evSeqSentRef.current = evSeq;
+      // Same unauthenticated, field-scoped Firestore write path as the playback telemetry above.
+      const args: unknown[] = [];
+      for (const [day, assets] of Object.entries(plays)) {
+        for (const [id, a] of Object.entries(assets)) {
+          if (!a || a.p <= 0) continue;
+          args.push(new FieldPath('playStats', day, id, 't'), a.t || '');
+          args.push(new FieldPath('playStats', day, id, 'p'), increment(a.p));
+          if (a.s > 0) args.push(new FieldPath('playStats', day, id, 's'), increment(a.s));
         }
       }
-    } catch {
+      if (sync) {
+        const { __sig, events, ...rest } = sync as Record<string, any>;
+        args.push('mediaSync', { ...JSON.parse(JSON.stringify(rest)), updatedAt: new Date().toISOString() });
+        args.push('storageCachedMb', Math.round((Number(rest.usedBytes) || 0) / (1024 * 1024)));
+        if (events) args.push('mediaEvents', events);
+      }
+      if (args.length === 0) return;
+      await (updateDoc as any)(doc(db, 'devices', deviceId), ...args);
+      try { (window as any).SpaceQNative?.setCmsStatus?.(true); } catch {}
+      localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(subtractPlayLog(readPlayLog(), plays)));
+      if (sync) {
+        syncSigRef.current = (sync as any).__sig;
+        syncSentAtRef.current = Date.now();
+        if ((sync as any).events) evSeqSentRef.current = evSeq;
+      }
+    } catch (err) {
       try { (window as any).SpaceQNative?.setCmsStatus?.(false); } catch {}
+      console.warn('Media report failed (needs the updated Firestore rules):', err);
     } finally {
       reportInFlightRef.current = false;
     }
   };
+  const prunedRef = useRef(false);
   const reportMediaRef = useRef(reportMedia);
   reportMediaRef.current = reportMedia;
+
+  // 5. Heartbeat + playback telemetry. The kiosk is unauthenticated, so
+  // Firestore rules intentionally allow only the specific fields touched
+  // below (see firestore.rules — the heartbeat rule's allowed-field list).
+  // Playback time is conservative: only time the player was actually
+  // showing that item counts, and it's capped so a stuck clock can't
+  // credit runaway numbers.
+  const playbackRef = useRef<{ contentId: string; title: string; durationSeconds: number; startedAtMs: number } | null>(null);
+  const playbackFlushInFlightRef = useRef(false);
+
+  const flushPlaybackTelemetry = async (countPlay: boolean, resetClock: boolean = true) => {
+    if (!deviceId || !playbackRef.current || playbackFlushInFlightRef.current) return;
+    const current = playbackRef.current;
+    const elapsed = Math.max(0, Math.min((Date.now() - current.startedAtMs) / 1000, Math.max(current.durationSeconds + 5, 10)));
+    if (elapsed < 0.25) return;
+
+    playbackFlushInFlightRef.current = true;
+    try {
+      await updateDoc(doc(db, 'devices', deviceId), {
+        totalPlaybackSeconds: increment(Math.round(elapsed * 10) / 10),
+        ...(countPlay ? { totalPlaybackCount: increment(1) } : {}),
+        lastPlaybackAt: new Date().toISOString(),
+        lastPlayedContentId: current.contentId,
+        lastPlayedContentTitle: current.title,
+        lastPlaybackDurationSeconds: Math.round(elapsed * 10) / 10,
+      });
+      if (resetClock && playbackRef.current?.contentId === current.contentId) {
+        playbackRef.current = { ...current, startedAtMs: Date.now() };
+      }
+    } catch (err) {
+      console.warn('Playback telemetry failed (requires the extended Firestore rule — see docs):', err);
+    } finally {
+      playbackFlushInFlightRef.current = false;
+    }
+  };
 
   const handlePlaybackStart = (event: { contentId: string; title: string; durationSeconds: number }) => {
     const previous = playbackRef.current;
@@ -496,26 +491,22 @@ export const KioskDisplay: React.FC = () => {
     if (!deviceId || !device) return;
     const beat = async () => {
       await flushPlaybackTelemetry(false);
-      const deviceToken = localStorage.getItem(DEVICE_TOKEN_KEY);
-      if (!deviceToken) {
-        console.warn('This display has no device credential. It must be re-paired before secure device services can be used.');
-        return;
-      }
-      fetch('/api/devices/heartbeat', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${deviceToken}`,
-        },
-        body: JSON.stringify({ deviceId }),
-      }).then(async response => {
-        if (response.status === 401) {
-          console.error('Device credential rejected. Re-pair this display.');
-          return;
+      updateDoc(doc(db, 'devices', deviceId), {
+        lastSeenAt: new Date().toISOString(),
+        status: device.businessId ? 'ONLINE' : 'PAIRING',
+      }).catch(err => console.warn('Heartbeat failed:', err));
+      void reportMediaRef.current('');
+      // Once per session, drop play history older than 60 days so the device doc stays small.
+      if (!prunedRef.current && device.playStats) {
+        prunedRef.current = true;
+        const cutoff = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+        const old = Object.keys(device.playStats).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < cutoff);
+        if (old.length) {
+          const a: unknown[] = [];
+          old.forEach(d => a.push(new FieldPath('playStats', d), deleteField()));
+          (updateDoc as any)(doc(db, 'devices', deviceId), ...a).catch(() => {});
         }
-        if (!response.ok) throw new Error(`Heartbeat HTTP ${response.status}`);
-      }).catch(err => console.warn('Authenticated heartbeat failed:', err));
-      void reportMediaRef.current(deviceToken);
+      }
     };
     beat();
     const interval = setInterval(beat, 30000);

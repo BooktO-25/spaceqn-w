@@ -27,7 +27,6 @@ import { PlaylistBuilderView } from './components/PlaylistBuilderView';
 import { PlayerView } from './components/PlayerView';
 import { TeamView } from './components/TeamView';
 import { AnnouncementView } from './components/AnnouncementView';
-import { CampaignManagerView } from './components/CampaignManagerView';
 import { FeatureEditorView } from './components/FeatureEditorView';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { ShieldOff } from 'lucide-react';
@@ -194,16 +193,15 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
     orientation: 'LANDSCAPE' | 'PORTRAIT',
     assignedPlaylistIds?: string[]
   ) => {
-    if (!user || !selectedBusiness) throw new Error('Sign in and select a business before pairing a display.');
-    // Pair directly through the signed-in Firestore session. The device
-    // document is created by the TV with its six-digit code; dashboard rules
-    // allow its owner to claim that one unclaimed document.
-    const deviceRef = doc(db, 'devices', code);
-    const deviceSnapshot = await getDoc(deviceRef);
-    if (!deviceSnapshot.exists()) throw new Error('No display found with that pairing code.');
-    const currentDevice = deviceSnapshot.data();
-    if (currentDevice.status !== 'PAIRING' || currentDevice.businessId) {
-      throw new Error('This pairing code has already been used. Refresh the TV to get a new code.');
+    const ref = doc(db, 'devices', code);
+    const snap = await getDoc(ref);
+
+    if (!snap.exists()) {
+      throw new Error("No display found with that code. Make sure the TV is powered on, showing the code, and connected to the internet.");
+    }
+    const existing = snap.data() as Device;
+    if (existing.status !== 'PAIRING' || existing.businessId) {
+      throw new Error('That code has already been used to connect a different display. Ask the TV to show a fresh code (unplug/replug it, or clear its browser data), then try again.');
     }
 
     const updated: Partial<Device> = {
@@ -224,8 +222,9 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
       lastSeenAt: new Date().toISOString(),
       tags: ['New Display', orientation],
     };
-    await updateDoc(deviceRef, updated as Record<string, unknown>);
-    const claimedDevice: Device = { id: code, pairingCode: code, ...updated } as Device;
+    await updateDoc(ref, updated as any);
+
+    const claimedDevice: Device = { ...existing, ...updated, id: code, pairingCode: code } as Device;
     setDevices(prev => [claimedDevice, ...prev.filter(d => d.id !== code)]);
 
     await logActivity({
@@ -668,7 +667,7 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
               onLaunchPlayer={(id) => setPlayerDeviceId(id)}
               darkMode={darkMode}
             />
-          )}  
+          )}
 
           {activeTab === 'content' && (
             <ContentLibraryView
@@ -687,15 +686,6 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
               selectedBusiness={selectedBusiness}
               onUpdatePlaylist={handleUpdatePlaylist}
               onCreatePlaylist={handleCreatePlaylist}
-              darkMode={darkMode}
-            />
-          )}
-
-          {activeTab === 'campaigns' && selectedBusiness && (
-            <CampaignManagerView
-              businessId={selectedBusiness.id}
-              devices={bizDevices}
-              locations={locations.filter(location => location.businessId === selectedBusiness.id)}
               darkMode={darkMode}
             />
           )}

@@ -4,34 +4,54 @@ import { ArrowLeft, Download, MonitorPlay, Printer } from 'lucide-react';
 const packages = [
   {
     name: 'Starter',
-    price: '₹5,497',
-    dailyPerScreen: '₹36.65',
-    screens: '5 screens',
+    price: '₹3,987',
+    daily: '₹44.30',
+    screens: '3 Standard screens',
     billing: 'Monthly advance',
     badge: '',
-    benefits: ['Ready-made ad design', 'QR code on ad', '1-month minimum'],
+    benefits: ['Ready-made ad design', 'QR code on ad', '60-day upgrade credit'],
   },
   {
-    name: 'Growth',
-    price: '₹10,147',
-    dailyPerScreen: '₹33.82',
-    screens: '10 screens',
+    name: 'Plus',
+    price: '₹5,987',
+    daily: '₹39.91',
+    screens: '5 screens · 2 Prime + 3 Standard',
     billing: 'Monthly advance',
+    badge: '',
+    benefits: ['Custom ad design', '1 free ad change / quarter', 'Quarterly proof-of-play photos', '1 screen swap after month 1'],
+  },
+  {
+    name: 'Boost',
+    price: '₹9,987',
+    daily: '₹33.29',
+    screens: '10 screens · 4 Prime + 6 Standard',
+    billing: 'Quarterly advance',
     badge: 'MOST POPULAR',
-    benefits: ['Custom ad design', '1 free ad change / quarter', 'Quarterly proof-of-play photos'],
+    benefits: ['Monthly ad change', 'Proof photos + QR scan count', '1 Festival Boost / year', 'Up to 2 screen swaps after month 1'],
   },
   {
-    name: 'Premium',
-    price: '₹14,847',
-    dailyPerScreen: '₹32.99',
-    screens: '15 screens',
-    billing: 'Monthly advance',
-    badge: 'BEST COVERAGE',
-    benefits: ['Short video ad design', 'Priority screen selection', 'Monthly ad change', 'Quarterly campaign review'],
+    name: 'Pro',
+    price: '₹14,987',
+    daily: '₹31.22',
+    screens: '16 screens · 5 Prime + 11 Standard',
+    billing: 'Quarterly advance',
+    badge: '',
+    benefits: ['Short video ad design', '2 Festival Boosts / year', 'Competitor-free Prime screens', '1 free month on renewal'],
+  },
+  {
+    name: 'Elite',
+    price: '₹15,787',
+    daily: '₹30.95',
+    screens: '17 live screens',
+    billing: 'Half-yearly advance',
+    badge: 'NETWORK-WIDE',
+    benefits: ['2 slots on every Prime screen', 'Category-exclusive Prime screens', 'Festival Boost at major festivals', 'Unlimited ad changes', 'Quarterly strategy review'],
   },
 ];
 
 const addOns = [
+  ['Extra repetition · 2nd slot', '₹30', '₹38'],
+  ['Extra repetition · 3rd slot', '₹25', '₹32'],
   ['Particular time slot', '₹22', '₹28'],
   ['Extra screen', '₹35', '₹45'],
   ['Scrolling text ticker', '₹18', '₹25'],
@@ -81,22 +101,22 @@ export const RateCardPage: React.FC = () => {
           <div>
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.22em] text-teal-400">Nellore · Digital out-of-home advertising</p>
             <h1 className="text-3xl font-black tracking-tight text-white md:text-4xl">Screen Advertising <span className="text-teal-400">Rate Card</span></h1>
-            <p className="mt-2 text-sm text-slate-400">15+ digital screens · Multiple locations · Local brand visibility</p>
+            <p className="mt-2 text-sm text-slate-400">17 digital screens · 10 locations · Network-wide brand visibility</p>
           </div>
-          <p className="max-w-sm text-xs leading-5 text-slate-400">See the approximate daily cost per screen, with the monthly package total shown for reference.</p>
+          <p className="max-w-sm text-xs leading-5 text-slate-400">Choose the coverage that fits your campaign. Larger packages reduce the daily cost per screen and expand your local visibility.</p>
         </section>
 
-        <section className="grid gap-4 md:grid-cols-3">
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           {packages.map((pkg) => (
             <article key={pkg.name} className={`rate-card-panel relative flex flex-col rounded-2xl border p-4 shadow-xl ${pkg.badge === 'MOST POPULAR' ? 'border-teal-400 bg-slate-900 ring-2 ring-teal-400/20' : 'border-slate-800 bg-slate-900/80'}`}>
               {pkg.badge && <div className={`mb-3 inline-flex self-start rounded-full px-2.5 py-1 text-[9px] font-extrabold tracking-wider ${pkg.badge === 'MOST POPULAR' ? 'bg-teal-400 text-slate-950' : 'bg-amber-300 text-slate-950'}`}>{pkg.badge}</div>}
               {!pkg.badge && <div className="mb-3 h-[22px]" />}
               <h2 className="text-lg font-extrabold capitalize text-white">{pkg.name}</h2>
               <div className="mt-3 text-center">
-                <div className="text-4xl font-black tracking-tight text-teal-300">{pkg.dailyPerScreen}</div>
-                <div className="mt-1 text-[10px] font-extrabold uppercase tracking-widest text-teal-200">Per screen / day</div>
-                <div className="mt-3 text-lg font-bold text-white">{pkg.price}</div>
-                <div className="text-[9px] font-semibold uppercase tracking-widest text-slate-500">Monthly package total</div>
+                <div className="text-2xl font-black tracking-tight text-white">{pkg.daily}</div>
+                <div className="mt-1 text-[9px] font-bold uppercase tracking-widest text-slate-400">Per screen / day</div>
+                <div className="mt-3 text-xl font-extrabold text-teal-300">{pkg.price}</div>
+                <div className="text-[9px] font-semibold uppercase tracking-widest text-slate-500">Monthly package</div>
               </div>
               <div className="my-4 rounded-xl bg-slate-800/80 p-3 text-center">
                 <div className="text-xs font-bold leading-5 text-slate-100">{pkg.screens}</div>
@@ -117,7 +137,7 @@ export const RateCardPage: React.FC = () => {
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="text-xl font-extrabold text-white">Optional Add-ons</h2>
-              <p className="mt-1 text-xs text-slate-400">Optional daily add-on rates per screen</p>
+              <p className="mt-1 text-xs text-slate-400">Daily rates per screen only · no monthly add-on billing shown</p>
             </div>
             <span className="rounded-full border border-slate-700 px-3 py-1 text-[10px] font-semibold text-slate-400">Standard & Prime locations</span>
           </div>
@@ -150,10 +170,9 @@ export const RateCardPage: React.FC = () => {
         </section>
 
         <footer className="rate-card-footer mt-5 space-y-1 text-[10px] leading-4 text-slate-400">
-          <p>• Daily per-screen figures are approximate, calculated using the monthly package price ÷ screen count ÷ 30 days.</p>
-          <p>• Monthly package total is the billed amount for the selected screen coverage.</p>
+          <p>• You pay only for screens that are live and playing your ad.</p>
           <p>• Prime means highest-footfall venues (estimated 1,000–2,000 people); footfall figures are estimates, not guaranteed impressions.</p>
-          <p>• Add-ons are optional and subject to screen and venue availability.</p>
+          <p>• Festival Boost = 14 days around a festival or exam season. Add-ons run for your package term; time windows can be changed once a quarter; screen swaps and add-ons are subject to availability.</p>
           <p>• You share your offer and logo; we design the ad and confirm it plays correctly before billing starts.</p>
           <p className="pt-2 text-slate-500">All prices shown in Indian Rupees (INR).</p>
         </footer>
