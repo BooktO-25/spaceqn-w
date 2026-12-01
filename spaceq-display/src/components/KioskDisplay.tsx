@@ -352,10 +352,10 @@ export const KioskDisplay: React.FC = () => {
   // This runs in the background and never blocks current playback.
   useEffect(() => {
     if (!device?.businessId) return;
-    const urls: string[] = [];
+    const urls: { u: string; id: string; t: string; v: string }[] = [];
     for (const item of contents) {
       if (item.type !== 'IMAGE' && item.type !== 'VIDEO') continue;
-      urls.push(item.url);
+      urls.push({ u: item.url, id: item.id, t: (item.title || '').slice(0, 120), v: item.updatedAt || '' });
       try { (window as any).SpaceQNative?.cacheMedia?.(item.url); } catch {}
     }
     // Tell the native player the full assigned list so it can delete files that are
@@ -400,11 +400,24 @@ export const KioskDisplay: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    try { (window as any).SpaceQNative?.setDeviceInfo?.(deviceId || '', device?.name || ''); } catch {}
+  }, [deviceId, device?.name]);
+
   const contentsRef = useRef(contents);
   contentsRef.current = contents;
   const reportInFlightRef = useRef(false);
+  const syncSigRef = useRef('');
+  const syncSentAtRef = useRef(0);
+  const evSeqSentRef = useRef(-1);
 
   const handleAssetPlay = (event: { contentId: string; title: string; durationSeconds: number }) => {
+    try {
+      const playing = contentsRef.current.find(c => c.id === event.contentId);
+      if (playing && (playing.type === 'IMAGE' || playing.type === 'VIDEO')) {
+        (window as any).SpaceQNative?.setNowPlaying?.(playing.url); // never delete what is on screen
+      }
+    } catch {}
     try {
       const day = indiaDay();
       const log = readPlayLog();
@@ -423,23 +436,26 @@ export const KioskDisplay: React.FC = () => {
   const reportMedia = async (deviceToken: string) => {
     if (!deviceId || reportInFlightRef.current) return;
     const plays = readPlayLog();
-    let sync: unknown = null;
+    let sync: Record<string, unknown> | null = null;
+    let evSeq = 0;
     try {
       const native = (window as any).SpaceQNative;
       if (native?.getCacheInfo) {
         const info = JSON.parse(native.getCacheInfo());
-        const stored = new Map<string, number>((info.files || []).map((f: any) => [f.u as string, Number(f.s) || 0]));
-        const assigned = contentsRef.current.filter(c => (c.type === 'IMAGE' || c.type === 'VIDEO') && c.url);
-        const have = assigned.filter(c => stored.has(c.url));
-        const missing = assigned.filter(c => !stored.has(c.url));
-        sync = {
-          usedBytes: Number(info.usedBytes) || 0,
-          limitBytes: Number(info.limitBytes) || 0,
-          assigned: assigned.length,
-          cached: have.length,
-          missing: missing.slice(0, 30).map(c => ({ id: c.id, t: c.title })),
-          files: have.slice(0, 150).map(c => ({ id: c.id, t: c.title, b: stored.get(c.url) || 0 })),
-        };
+        evSeq = Number(info.evSeq) || 0;
+        // Send the full inventory when it changed, otherwise only every 5 minutes as a "still verified" tick.
+        const sig = JSON.stringify([info.summary, info.items, info.usedBytes, info.deviceFree, info.net, info.lastSyncAt]);
+        const due = sig !== syncSigRef.current || Date.now() - syncSentAtRef.current > 5 * 60_000;
+        if (due) {
+          sync = {
+            usedBytes: info.usedBytes, limitBytes: info.limitBytes,
+            deviceTotal: info.deviceTotal, deviceFree: info.deviceFree,
+            lastSyncAt: info.lastSyncAt, app: info.app, net: info.net,
+            summary: info.summary, items: info.items,
+            events: evSeq !== evSeqSentRef.current ? info.events : undefined,
+          };
+          (sync as any).__sig = sig;
+        }
       }
     } catch {}
     if (!sync && Object.keys(plays).length === 0) return;
@@ -448,10 +464,20 @@ export const KioskDisplay: React.FC = () => {
       const res = await fetch('/api/devices/media-report', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${deviceToken}` },
-        body: JSON.stringify({ deviceId, plays, sync }),
+        body: JSON.stringify({ deviceId, plays, sync: sync ? { ...sync, __sig: undefined } : null }),
       });
-      if (res.ok) localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(subtractPlayLog(readPlayLog(), plays)));
-    } catch {} finally {
+      try { (window as any).SpaceQNative?.setCmsStatus?.(res.ok); } catch {}
+      if (res.ok) {
+        localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(subtractPlayLog(readPlayLog(), plays)));
+        if (sync) {
+          syncSigRef.current = (sync as any).__sig;
+          syncSentAtRef.current = Date.now();
+          if ((sync as any).events) evSeqSentRef.current = evSeq;
+        }
+      }
+    } catch {
+      try { (window as any).SpaceQNative?.setCmsStatus?.(false); } catch {}
+    } finally {
       reportInFlightRef.current = false;
     }
   };

@@ -427,12 +427,41 @@ object MediaCache {
             .put("usedBytes", usedBytes())
             .put("limitBytes", limitMb().toLong() * 1024L * 1024L)
             .put("deviceTotal", st.first).put("deviceFree", st.second)
+            .put("app", appVersion()).put("net", networkType())
             .put("lastSyncAt", lastSyncAt).put("evSeq", evSeq)
             .put("summary", summaryOf(items))
             .put("items", arr).put("events", evs)
     }
 
     fun lastSync(): Long = lastSyncAt
+
+    /** The stored file for preview, only if it exists and passed validation. */
+    fun previewFile(key: String): Pair<File, String>? = synchronized(lock) {
+        val e = entries[key] ?: return null
+        if (e.status != "ok" || e.verifiedAt == 0L) return null
+        val f = File(dir, e.file)
+        if (!f.exists() || f.length() != e.size) return null
+        playing[key] = System.currentTimeMillis() // protect it while being previewed
+        Pair(f, e.mime)
+    }
+
+    fun appVersion(): String = try {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+    } catch (_: Throwable) { "" }
+
+    /** wifi | ethernet | cellular | none (validated internet only; no network names are reported). */
+    fun networkType(): String = try {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val n = cm.activeNetwork
+        val c = if (n == null) null else cm.getNetworkCapabilities(n)
+        when {
+            c == null || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) -> "none"
+            c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            else -> "other"
+        }
+    } catch (_: Throwable) { "none" }
 
     fun recentEvents(max: Int): List<EventRow> = synchronized(lock) {
         events.takeLast(max).reversed().map { EventRow(it.type, it.id, it.title, it.msg, it.at) }

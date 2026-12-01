@@ -17,6 +17,18 @@ object Prefs {
     /** Relaunch the player if anyone switches to another app. Default ON. */
     fun keepOnTop(c: Context): Boolean = sp(c).getBoolean("keep_on_top", true)
 
+    /** Identity and CMS link status, reported by the web player so the app screen can show them. */
+    fun deviceId(c: Context): String = sp(c).getString("device_id", "") ?: ""
+    fun deviceName(c: Context): String = sp(c).getString("device_name", "") ?: ""
+    fun setDevice(c: Context, id: String, name: String) {
+        sp(c).edit().putString("device_id", id).putString("device_name", name).apply()
+    }
+    fun cmsOkAt(c: Context): Long = sp(c).getLong("cms_ok_at", 0L)
+    fun cmsFailAt(c: Context): Long = sp(c).getLong("cms_fail_at", 0L)
+    fun setCmsResult(c: Context, ok: Boolean) {
+        sp(c).edit().putLong(if (ok) "cms_ok_at" else "cms_fail_at", System.currentTimeMillis()).apply()
+    }
+
     /** Setup mode: keep-on-top is paused until this time (epoch ms), then resumes by itself. */
     fun setupUntil(c: Context): Long = sp(c).getLong("setup_until", 0L)
     fun setupActive(c: Context): Boolean = System.currentTimeMillis() < setupUntil(c)

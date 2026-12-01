@@ -16,27 +16,55 @@ const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max
 const sv = (v: string) => ({ stringValue: v });
 const iv = (n: number) => ({ integerValue: String(n) });
 
+const STATUSES = new Set(['AVAILABLE', 'OUTDATED', 'DOWNLOADING', 'PENDING', 'MISSING', 'FAILED', 'CORRUPTED', 'EXTRA']);
+const EVENTS = new Set(['download_started', 'download_completed', 'download_failed', 'file_deleted', 'file_missing', 'file_corrupted', 'sync_completed']);
+const NETS = new Set(['wifi', 'ethernet', 'cellular', 'other', 'none']);
+
+/** Validates and re-encodes what the TV reports; nothing unvalidated is stored and no URLs are accepted. */
 function buildSync(raw: unknown, nowIso: string) {
   if (!raw || typeof raw !== 'object') return null;
-  const s = raw as Record<string, unknown>;
-  const list = (v: unknown, max: number, withBytes: boolean) =>
-    (Array.isArray(v) ? v.slice(0, max) : []).map((x: any) => ({
-      mapValue: { fields: {
-        id: sv(str(x?.id, 128)),
-        t: sv(str(x?.t, 120)),
-        ...(withBytes ? { b: iv(num(x?.b, 1e12)) } : {}),
-      } },
-    }));
-  return {
+  const s = raw as Record<string, any>;
+  const sum = (s.summary && typeof s.summary === 'object' ? s.summary : {}) as Record<string, unknown>;
+  const summary: Record<string, any> = {};
+  for (const k of ['assigned', 'available', 'outdated', 'downloading', 'pending', 'missing', 'failed', 'corrupted']) {
+    summary[k] = iv(num(sum[k], 100000));
+  }
+  const items = (Array.isArray(s.items) ? s.items.slice(0, 200) : []).map((x: any) => ({
     mapValue: { fields: {
-      updatedAt: sv(nowIso),
-      usedBytes: iv(num(s.usedBytes, 1e13)),
-      limitBytes: iv(num(s.limitBytes, 1e13)),
-      assigned: iv(num(s.assigned, 100000)),
-      cached: iv(num(s.cached, 100000)),
-      missing: { arrayValue: { values: list(s.missing, 30, false) } },
-      files: { arrayValue: { values: list(s.files, 150, true) } },
+      id: sv(str(x?.id, 128)),
+      t: sv(str(x?.t, 120)),
+      ty: sv(str(x?.ty, 6)),
+      s: iv(num(x?.s, 1e12)),
+      at: iv(num(x?.at, 1e14)),
+      vt: iv(num(x?.vt, 1e14)),
+      st: sv(STATUSES.has(x?.st) ? x.st : 'PENDING'),
+      err: sv(str(x?.err, 120)),
+      a: { booleanValue: x?.a !== false },
     } },
+  }));
+  const events = Array.isArray(s.events)
+    ? s.events.slice(0, 30).filter((e: any) => EVENTS.has(e?.ty)).map((e: any) => ({
+        mapValue: { fields: {
+          ty: sv(e.ty), id: sv(str(e.id, 128)), t: sv(str(e.t, 120)), m: sv(str(e.m, 160)), at: iv(num(e.at, 1e14)),
+        } },
+      }))
+    : null;
+  return {
+    sync: {
+      mapValue: { fields: {
+        updatedAt: sv(nowIso),
+        usedBytes: iv(num(s.usedBytes, 1e13)),
+        limitBytes: iv(num(s.limitBytes, 1e13)),
+        deviceTotal: iv(num(s.deviceTotal, 1e14)),
+        deviceFree: iv(num(s.deviceFree, 1e14)),
+        lastSyncAt: iv(num(s.lastSyncAt, 1e14)),
+        app: sv(str(s.app, 24)),
+        net: sv(NETS.has(s.net) ? s.net : 'none'),
+        summary: { mapValue: { fields: summary } },
+        items: { arrayValue: { values: items } },
+      } },
+    },
+    events: events ? { arrayValue: { values: events } } : null,
   };
 }
 
@@ -79,10 +107,14 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     if (Object.keys(dayFields).length) fields.playStats = { mapValue: { fields: dayFields } };
 
     // ---- what the TV has stored ----
-    const sync = buildSync(body.sync, nowIso);
-    if (sync) {
-      fields.mediaSync = sync;
+    const built = buildSync(body.sync, nowIso);
+    if (built) {
+      fields.mediaSync = built.sync;
       maskPaths.push('mediaSync');
+      if (built.events) {
+        fields.mediaEvents = built.events;
+        maskPaths.push('mediaEvents');
+      }
       const used = num((body.sync as any).usedBytes, 1e13);
       fields.storageCachedMb = iv(Math.round(used / (1024 * 1024)));
       maskPaths.push('storageCachedMb');

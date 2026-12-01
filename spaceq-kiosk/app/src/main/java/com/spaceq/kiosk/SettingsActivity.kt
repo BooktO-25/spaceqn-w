@@ -99,7 +99,7 @@ class SettingsActivity : Activity() {
         }
         col.addView(cacheInfo)
         col.addView(Button(this).apply {
-            text = "View stored files"
+            text = "Device & stored media"
             setOnClickListener { startActivity(Intent(this@SettingsActivity, StoredMediaActivity::class.java)) }
         })
 
