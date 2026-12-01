@@ -268,7 +268,7 @@ class Stage(
             when (v) {
                 // Don't disturb a video or site that is being prepared as the next item.
                 videoView -> if (!waitingFirstFrame) { player.stop(); player.clearMediaItems(); videoSlot = null }
-                siteWeb -> if (siteSlot == null) siteWeb?.loadUrl("about:blank")
+                siteWeb -> if (siteSlot == null) (v as WebView).loadUrl("about:blank")
                 imageA, imageB -> (v as ImageView).setImageDrawable(null)
             }
         }

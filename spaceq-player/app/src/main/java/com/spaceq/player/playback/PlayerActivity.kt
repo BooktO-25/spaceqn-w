@@ -73,10 +73,10 @@ class PlayerActivity : Activity(), Stage.Callbacks {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_FULLSCREEN or
-            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         rotated = RotatedStage(this)
@@ -187,6 +187,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         failuresInARow = 0
         PlayerHub.nowPlayingContentId = slot.content.id
         PlayerHub.nowPlayingPlaylistId = slot.playlistId
+        PlayerHub.nowPlayingFileKey = if (slot.content.type.isFile) sync.media.key(slot.content) else ""
         PlayerHub.beat()
         idle.visibility = View.GONE
         handler.removeCallbacks(advance)

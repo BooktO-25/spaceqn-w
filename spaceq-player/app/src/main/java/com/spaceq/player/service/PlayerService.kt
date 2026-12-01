@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import com.spaceq.player.App
@@ -63,6 +64,9 @@ class PlayerService : Service() {
     private fun check() {
         val now = SystemClock.elapsedRealtime()
         val watchdogSuspended = now < PlayerHub.watchdogSuspendedUntil
+        // The owner switched the TV to standby: don't fight it, and don't wake it up.
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isInteractive) return
 
         if (!PlayerHub.activityResumed && !watchdogSuspended && Config.keepOnTop(this) &&
             now - PlayerHub.lastActivityPauseAt > 8_000) {

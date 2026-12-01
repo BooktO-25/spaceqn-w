@@ -61,6 +61,8 @@ object PlayerHub {
     @Volatile var playbackHeartbeat: Long = SystemClock.elapsedRealtime()
     @Volatile var nowPlayingContentId: String = ""
     @Volatile var nowPlayingPlaylistId: String = ""
+    /** Stored file currently on screen; never deleted by cleanup even if the CMS replaced it. */
+    @Volatile var nowPlayingFileKey: String = ""
 
     fun beat() { playbackHeartbeat = SystemClock.elapsedRealtime() }
 }

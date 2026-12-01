@@ -256,11 +256,7 @@ class SyncEngine(
     private fun keepKeys(): Set<String> =
         listOfNotNull(active, pending).flatMap { m -> m.contents.values.filter { it.type.isFile }.map(media::key) }.toSet()
 
-    private fun currentKey(): String? {
-        val id = PlayerHub.nowPlayingContentId
-        val c = active?.contents?.get(id) ?: return null
-        return if (c.type.isFile) media.key(c) else null
-    }
+    private fun currentKey(): String? = PlayerHub.nowPlayingFileKey.ifBlank { null }
 
     // ------------------------------------------------------------------ downloads
 

@@ -30,7 +30,11 @@ jobs:
       - name: Build APK
         env:
           PLAYER_REGISTRATION_KEY: ${{ secrets.PLAYER_REGISTRATION_KEY }}
-        run: gradle assembleDebug --no-daemon
+        # main builds talk to production; every other branch to the UAT deployment.
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then URL=https://spaceqn-w.vercel.app; else URL=https://spaceqn-w-git-uat-spaceq1.vercel.app; fi
+          echo "CMS address baked into this APK: $URL"
+          gradle assembleDebug --no-daemon -PcmsBaseUrl=$URL
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/app-debug.apk ../spaceq-player-v${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v5
