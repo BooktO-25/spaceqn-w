@@ -1,0 +1,93 @@
+import React, { useState } from 'react';
+import { doc, updateDoc, deleteField } from 'firebase/firestore';
+import { RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { db } from '../lib/firebase';
+import { Device } from '../types';
+
+/**
+ * Per-screen "come back" control for the native SpaceQ Player: if someone opens another
+ * app on the TV, the player returns after the chosen delay. "Use the TV's setting" removes
+ * the CMS value, so the TV's own menu decides again. Only shown for native players.
+ */
+const DELAYS = [5, 10, 30, 60, 300];
+const label = (s: number) => (s < 60 ? `${s} seconds` : `${s / 60} minute${s >= 120 ? 's' : ''}`);
+
+export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) => {
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState('');
+  const managed = typeof device.playerKeepOnTop === 'boolean' || typeof device.playerComeBackSeconds === 'number';
+  const keep = device.playerKeepOnTop ?? device.playerStatus?.keepOnTop ?? true;
+  const delay = device.playerComeBackSeconds ?? device.playerStatus?.comeBackSeconds ?? 10;
+  const overlay = device.playerStatus?.overlayAllowed;
+
+  const save = async (patch: Record<string, unknown>, msg: string) => {
+    setSaving(true);
+    setNote('');
+    try {
+      await updateDoc(doc(db, 'devices', device.id), patch);
+      setNote(`${msg} The TV applies it within about a minute.`);
+    } catch (e) {
+      console.error(e);
+      setNote('Could not save. Check your permissions.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mb-5 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div className="flex items-center gap-2">
+          <RotateCcw className="w-4 h-4 text-indigo-500" />
+          <h4 className="font-semibold text-sm text-slate-900 dark:text-white">Player behaviour</h4>
+          <span className="text-[11px] text-slate-500">{managed ? 'Set from CMS' : "Using the TV's setting"}</span>
+        </div>
+        {overlay !== undefined && (
+          <span className={`flex items-center gap-1 text-xs ${overlay ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {overlay ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+            {overlay ? 'Can come back by itself' : "'Display over other apps' not allowed on the TV"}
+          </span>
+        )}
+      </div>
+
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          Bring the player back if another app opens
+          <select
+            disabled={saving}
+            value={keep ? 'on' : 'off'}
+            onChange={e => save({ playerKeepOnTop: e.target.value === 'on' }, e.target.value === 'on' ? 'Come-back turned on.' : 'Come-back turned off.')}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm"
+          >
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          Come back after
+          <select
+            disabled={saving || !keep}
+            value={DELAYS.includes(delay) ? delay : 10}
+            onChange={e => save({ playerComeBackSeconds: Number(e.target.value) }, `Come-back delay set to ${label(Number(e.target.value))}.`)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm disabled:opacity-50"
+          >
+            {DELAYS.map(s => <option key={s} value={s}>{label(s)}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <p className="text-xs text-slate-500">{note || 'Only affects screens running the SpaceQ Player app.'}</p>
+        {managed && (
+          <button
+            disabled={saving}
+            onClick={() => save({ playerKeepOnTop: deleteField(), playerComeBackSeconds: deleteField() }, "Back to the TV's own setting.")}
+            className="text-xs font-semibold text-indigo-600 hover:underline disabled:opacity-50 shrink-0"
+          >
+            Use the TV's setting
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

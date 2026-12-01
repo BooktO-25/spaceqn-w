@@ -32,6 +32,20 @@ object Config {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("keep_on_top", on).commit()
     }
 
+    /** Seconds to wait before bringing the player back. Default 10. */
+    val COME_BACK_OPTIONS = intArrayOf(5, 10, 30, 60, 300)
+
+    fun comeBackSeconds(c: Context): Int =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("come_back_sec", 10)
+
+    fun setComeBackSeconds(c: Context, sec: Int) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("come_back_sec", sec.coerceIn(5, 3600)).commit()
+    }
+
+    /** What the watchdog actually uses: the CMS setting when one is set, otherwise the TV's own. */
+    fun effectiveKeepOnTop(c: Context): Boolean = PlayerHub.remoteKeepOnTop ?: keepOnTop(c)
+    fun effectiveComeBackSeconds(c: Context): Int = (PlayerHub.remoteComeBackSeconds ?: comeBackSeconds(c)).coerceIn(5, 3600)
+
     /** Media storage limit. Default 4 GB, always leaving 300 MB free for the system. */
     const val DEFAULT_MEDIA_LIMIT_BYTES = 4L * 1024 * 1024 * 1024
     const val SYSTEM_RESERVE_BYTES = 300L * 1024 * 1024
