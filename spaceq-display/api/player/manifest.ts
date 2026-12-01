@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { firestoreBatchGet } from '../_lib/firebaseAdmin';
-import { decodeFields, docIdFromName } from '../_lib/firestoreValues';
-import { authenticatePlayer, header, rejectAuth, RequestLike, ResponseLike } from '../_lib/playerAuth';
-import { toYouTubeEmbedUrl } from '../../src/lib/youtubeEmbed';
+import { firestoreBatchGet } from '../_lib/firebaseAdmin.js';
+import { decodeFields, docIdFromName } from '../_lib/firestoreValues.js';
+import { authenticatePlayer, header, rejectAuth, RequestLike, ResponseLike } from '../_lib/playerAuth.js';
+import { toYouTubeEmbedUrl } from '../_lib/youtubeEmbed.js';
 
 /**
  * GET /api/player/manifest

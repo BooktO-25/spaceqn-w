@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { firestoreRequest } from './firebaseAdmin';
-import { decodeFields } from './firestoreValues';
+import { firestoreRequest } from './firebaseAdmin.js';
+import { decodeFields } from './firestoreValues.js';
 
 // Shared plumbing for the native SpaceQ Player endpoints (api/player/*).
 

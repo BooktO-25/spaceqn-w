@@ -1,5 +1,5 @@
-import { authenticateDevice } from '../_lib/deviceAuth';
-import { firestoreRequest } from '../_lib/firebaseAdmin';
+import { authenticateDevice } from '../_lib/deviceAuth.js';
+import { firestoreRequest } from '../_lib/firebaseAdmin.js';
 
 interface RequestLike { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown }
 interface ResponseLike { status(code: number): ResponseLike; json(body: unknown): void }

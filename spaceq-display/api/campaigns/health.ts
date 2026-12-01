@@ -1,4 +1,4 @@
-import { firestoreRequest } from '../_lib/firebaseAdmin';
+import { firestoreRequest } from '../_lib/firebaseAdmin.js';
 
 interface RequestLike { method?: string }
 interface ResponseLike {

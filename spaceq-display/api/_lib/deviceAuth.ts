@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { firestoreRequest } from './firebaseAdmin';
+import { firestoreRequest } from './firebaseAdmin.js';
 
 type DeviceRecord = {
   fields?: Record<string, any>;
