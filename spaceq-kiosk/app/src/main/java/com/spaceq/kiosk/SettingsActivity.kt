@@ -98,6 +98,10 @@ class SettingsActivity : Activity() {
                 "${MediaCache.fileCount()} files"
         }
         col.addView(cacheInfo)
+        col.addView(Button(this).apply {
+            text = "View stored files"
+            setOnClickListener { startActivity(Intent(this@SettingsActivity, StoredMediaActivity::class.java)) }
+        })
 
         col.addView(label("Known Wi-Fi networks (joined automatically when there is no internet)"))
         val wifiBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

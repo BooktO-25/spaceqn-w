@@ -12,6 +12,27 @@ const DEVICE_TOKEN_KEY = 'spaceq_device_token_v1';
 const APP_VERSION = 'v2.2.2-kiosk';
 const OFFLINE_SNAPSHOT_KEY = 'spaceq_offline_cycle_v1';
 
+// Per-asset play log. Counts live in localStorage (survive reboots and offline periods)
+// and are sent to the CMS with the 30 s heartbeat; sent counts are then subtracted.
+type PlayLog = Record<string, Record<string, { t: string; p: number; s: number }>>;
+const PLAY_LOG_KEY = 'spaceq_play_log_v1';
+const indiaDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+function readPlayLog(): PlayLog {
+  try { return JSON.parse(localStorage.getItem(PLAY_LOG_KEY) || '{}') as PlayLog; } catch { return {}; }
+}
+function subtractPlayLog(current: PlayLog, sent: PlayLog): PlayLog {
+  const out: PlayLog = {};
+  for (const [day, assets] of Object.entries(current)) {
+    for (const [id, a] of Object.entries(assets)) {
+      const done = sent[day]?.[id];
+      const p = a.p - (done?.p || 0);
+      if (p <= 0) continue;
+      (out[day] || (out[day] = {}))[id] = { t: a.t, p, s: Math.max(0, a.s - (done?.s || 0)) };
+    }
+  }
+  return out;
+}
+
 function generateDeviceToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -379,6 +400,64 @@ export const KioskDisplay: React.FC = () => {
     }
   };
 
+  const contentsRef = useRef(contents);
+  contentsRef.current = contents;
+  const reportInFlightRef = useRef(false);
+
+  const handleAssetPlay = (event: { contentId: string; title: string; durationSeconds: number }) => {
+    try {
+      const day = indiaDay();
+      const log = readPlayLog();
+      const dayLog = log[day] || (log[day] = {});
+      const entry = dayLog[event.contentId] || (dayLog[event.contentId] = { t: '', p: 0, s: 0 });
+      entry.p += 1;
+      entry.s += Math.max(0, Math.round(event.durationSeconds || 0));
+      if (event.title) entry.t = event.title.slice(0, 120);
+      const days = Object.keys(log).sort();
+      while (days.length > 35) delete log[days.shift() as string];
+      localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(log));
+    } catch {}
+  };
+
+  // Sends unsent play counts plus what the TV has stored (native player only).
+  const reportMedia = async (deviceToken: string) => {
+    if (!deviceId || reportInFlightRef.current) return;
+    const plays = readPlayLog();
+    let sync: unknown = null;
+    try {
+      const native = (window as any).SpaceQNative;
+      if (native?.getCacheInfo) {
+        const info = JSON.parse(native.getCacheInfo());
+        const stored = new Map<string, number>((info.files || []).map((f: any) => [f.u as string, Number(f.s) || 0]));
+        const assigned = contentsRef.current.filter(c => (c.type === 'IMAGE' || c.type === 'VIDEO') && c.url);
+        const have = assigned.filter(c => stored.has(c.url));
+        const missing = assigned.filter(c => !stored.has(c.url));
+        sync = {
+          usedBytes: Number(info.usedBytes) || 0,
+          limitBytes: Number(info.limitBytes) || 0,
+          assigned: assigned.length,
+          cached: have.length,
+          missing: missing.slice(0, 30).map(c => ({ id: c.id, t: c.title })),
+          files: have.slice(0, 150).map(c => ({ id: c.id, t: c.title, b: stored.get(c.url) || 0 })),
+        };
+      }
+    } catch {}
+    if (!sync && Object.keys(plays).length === 0) return;
+    reportInFlightRef.current = true;
+    try {
+      const res = await fetch('/api/devices/media-report', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${deviceToken}` },
+        body: JSON.stringify({ deviceId, plays, sync }),
+      });
+      if (res.ok) localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(subtractPlayLog(readPlayLog(), plays)));
+    } catch {} finally {
+      reportInFlightRef.current = false;
+    }
+  };
+  const reportMediaRef = useRef(reportMedia);
+  reportMediaRef.current = reportMedia;
+
   const handlePlaybackStart = (event: { contentId: string; title: string; durationSeconds: number }) => {
     const previous = playbackRef.current;
     if (previous) {
@@ -410,6 +489,7 @@ export const KioskDisplay: React.FC = () => {
         }
         if (!response.ok) throw new Error(`Heartbeat HTTP ${response.status}`);
       }).catch(err => console.warn('Authenticated heartbeat failed:', err));
+      void reportMediaRef.current(deviceToken);
     };
     beat();
     const interval = setInterval(beat, 30000);
@@ -471,6 +551,7 @@ export const KioskDisplay: React.FC = () => {
           darkMode={true}
           kioskMode
           onPlaybackStart={handlePlaybackStart}
+          onAssetPlay={handleAssetPlay}
         />
 
         {/* Remote sync is intentionally non-visual: never interrupt playback. */}

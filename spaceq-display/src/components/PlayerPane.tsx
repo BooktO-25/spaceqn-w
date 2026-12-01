@@ -18,12 +18,17 @@ interface PlayerPaneProps {
    * used by the real kiosk to record playback telemetry. Not used by the
    * dashboard preview. */
   onPlaybackStart?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
+  /** Fires once for EVERY playlist slot that starts (every zone, and also when the
+   * same asset repeats, e.g. a one-item playlist). Used for the per-asset play log. */
+  onAssetPlay?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
 }
 
-export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart }) => {
+export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart, onAssetPlay }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playbackOrder, setPlaybackOrder] = useState<number[]>([]);
   const [orderCursor, setOrderCursor] = useState(0);
+  // Increments every time the auto-advance timer fires, so a repeat of the same asset still counts as a new play.
+  const [playSeq, setPlaySeq] = useState(0);
 
   const playlistItems = playlist?.items || [];
 
@@ -139,6 +144,7 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
     if (playlist?.loop === false && orderCursor >= playbackOrder.length - 1) return;
 
     const timer = setTimeout(() => {
+      setPlaySeq(seq => seq + 1);
       let nextOrder = playbackOrder;
       let nextCursor = orderCursor + 1;
       if (nextCursor >= nextOrder.length) {
@@ -175,6 +181,24 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeContent?.id]);
+
+  // Per-asset play log: one event per slot, using the scheduled item (not the
+  // briefly lagging displayed frame) so the right asset is credited.
+  const lastCountedRef = useRef<{ seq: number; id: string } | null>(null);
+  const slotContentId = activePlaylistItem?.contentId;
+  useEffect(() => {
+    if (!slotContentId) return;
+    const last = lastCountedRef.current;
+    if (last && last.seq === playSeq && last.id === slotContentId) return;
+    lastCountedRef.current = { seq: playSeq, id: slotContentId };
+    const known = candidateContent || displayedContentRef.current;
+    onAssetPlay?.({
+      contentId: slotContentId,
+      title: known && known.id === slotContentId ? known.title : '',
+      durationSeconds: currentDurationSeconds,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotContentId, playSeq]);
 
   const nextPlaylistIndex = playbackOrder.length > 0
     ? playbackOrder[(orderCursor + 1) % playbackOrder.length]

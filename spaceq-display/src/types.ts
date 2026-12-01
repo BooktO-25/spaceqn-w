@@ -162,6 +162,18 @@ export interface Device {
   lastSyncAt?: string;
   lastSyncStatus?: 'REQUESTED' | 'SYNCING' | 'COMPLETED' | 'FAILED';
   lastSyncError?: string;
+  /** What the TV reports it has stored offline (written by /api/devices/media-report). */
+  mediaSync?: {
+    updatedAt: string;
+    usedBytes: number;
+    limitBytes: number;
+    assigned: number;
+    cached: number;
+    missing?: { id: string; t: string }[];
+    files?: { id: string; t: string; b: number }[];
+  };
+  /** Per-asset play counts: date (India, YYYY-MM-DD) -> contentId -> {t title, p plays, s seconds}. */
+  playStats?: Record<string, Record<string, { t?: string; p?: number; s?: number }>>;
 }
 
 export interface ContentItem {

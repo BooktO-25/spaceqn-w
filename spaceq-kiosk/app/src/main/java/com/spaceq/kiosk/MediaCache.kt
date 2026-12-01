@@ -44,7 +44,8 @@ object MediaCache {
         var rev: String?,
         var mime: String,
         var lastNeeded: Long,
-        var absentSince: Long = 0L
+        var absentSince: Long = 0L,
+        var savedAt: Long = 0L
     )
 
     private val lock = Any()
@@ -135,7 +136,8 @@ object MediaCache {
                     if (o.isNull("rev")) null else o.optString("rev"),
                     o.optString("mime", "application/octet-stream"),
                     o.optLong("lastNeeded", System.currentTimeMillis()),
-                    o.optLong("absentSince", 0L)
+                    o.optLong("absentSince", 0L),
+                    o.optLong("savedAt", o.optLong("lastNeeded", 0L))
                 )
                 entries[e.key] = e
             }
@@ -155,6 +157,7 @@ object MediaCache {
                         .put("key", e.key).put("file", e.file).put("size", e.size)
                         .put("rev", e.rev ?: JSONObject.NULL).put("mime", e.mime)
                         .put("lastNeeded", e.lastNeeded).put("absentSince", e.absentSince)
+                        .put("savedAt", e.savedAt)
                 )
             }
             root.put("entries", arr)
@@ -218,6 +221,21 @@ object MediaCache {
             Log.w(TAG, "bad assigned list", t)
         }
     }
+
+    class StoredFile(
+        val url: String, val size: Long, val savedAt: Long,
+        val lastPlayed: Long, val assigned: Boolean, val mime: String
+    )
+
+    /** Everything currently stored on this TV, newest download first. */
+    fun listStored(): List<StoredFile> = synchronized(lock) {
+        val a = assigned
+        entries.values
+            .map { StoredFile(it.key, it.size, it.savedAt, it.lastNeeded, a?.contains(it.key) ?: true, it.mime) }
+            .sortedByDescending { it.savedAt }
+    }
+
+    fun limitMb(): Int = if (started) Prefs.cacheLimitMb(app).coerceAtLeast(64) else 1024
 
     /** Run a sync pass now (called when internet comes back). */
     fun syncNow() {
@@ -288,9 +306,9 @@ object MediaCache {
                 val e = entries[key]
                 val now = System.currentTimeMillis()
                 if (e == null) {
-                    entries[key] = Entry(key, name, total, r, mime, now)
+                    entries[key] = Entry(key, name, total, r, mime, now, 0L, now)
                 } else {
-                    e.file = name; e.size = total; e.rev = r; e.mime = mime; e.lastNeeded = now
+                    e.file = name; e.size = total; e.rev = r; e.mime = mime; e.lastNeeded = now; e.savedAt = now
                 }
                 saveLocked()
             }
