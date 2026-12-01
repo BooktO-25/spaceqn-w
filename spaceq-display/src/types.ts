@@ -183,10 +183,15 @@ export interface Device {
   /** Native player "come back" watchdog, set in the CMS. Absent = use the TV's own setting. */
   playerKeepOnTop?: boolean;
   playerComeBackSeconds?: number;
+  /** App updates from GitHub builds. Absent = on. */
+  playerAutoUpdate?: boolean;
+  /** Changing this asks the TV to check and show the install prompt now. */
+  playerUpdateCommandId?: string;
   /** Health reported by the native player every minute. */
   playerStatus?: {
     updatedAt?: string; appVersion?: string; nowPlaying?: string; offline?: boolean; lastError?: string;
     overlayAllowed?: boolean; keepOnTop?: boolean; comeBackSeconds?: number;
+    versionCode?: number; updateState?: string; installAllowed?: boolean;
   };
 }
 

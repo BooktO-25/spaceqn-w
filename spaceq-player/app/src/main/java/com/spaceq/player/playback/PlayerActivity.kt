@@ -339,7 +339,8 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         val text = buildString {
             appendLine("Display ID: ${st.deviceId.ifBlank { "not registered" }}")
             appendLine("Name: ${st.deviceName.ifBlank { "—" }}")
-            appendLine("App: v${Config.appVersion} · CMS: ${Config.baseUrl(this@PlayerActivity)}")
+            appendLine("App: v${Config.appVersion} (build ${sync.updater.currentVersionCode}) · CMS: ${Config.baseUrl(this@PlayerActivity)}")
+            appendLine("App update: ${sync.updater.state}")
             appendLine("Network: ${if (sync.isOnline()) "connected" else "OFFLINE"} · CMS reachable: ${if (st.online) "yes" else "no"}")
             appendLine("Last sync: ${t(st.lastManifestAt)} · Last report: ${t(st.lastReportAt)}")
             appendLine("Media: ${st.assetsReady}/${st.assetsTotal} ready, ${st.assetsDownloading} downloading, ${st.assetsFailed} failed")
@@ -375,6 +376,8 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             "Come back after: ${cmsDelay?.let { "$it s (set from CMS)" } ?: "${Config.comeBackSeconds(this)} s"}",
             "Allow 'Display over other apps'",
             "Open Android settings (player pauses 10 min)",
+            "Install app update now${sync.updater.readyVersionName().let { if (it.isNotBlank()) " ($it)" else "" }}",
+            "Allow 'Install unknown apps' (needed for updates): ${if (sync.updater.installAllowed()) "allowed" else "NOT allowed"}",
         )
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle("Player settings")
@@ -386,6 +389,8 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                     3 -> if (cmsDelay != null) cmsManaged() else chooseComeBackDelay()
                     4 -> openOverlaySettings()
                     5 -> openAndroidSettings()
+                    6 -> { PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 3 * 60_000; sync.installUpdateNow() }
+                    7 -> sync.updater.openInstallPermissionSettings()
                 }
             }
             .setNegativeButton("Back", null)

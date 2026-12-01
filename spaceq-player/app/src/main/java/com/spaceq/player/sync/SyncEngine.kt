@@ -21,6 +21,7 @@ import com.spaceq.player.model.Manifest
 import com.spaceq.player.report.PlayLog
 import com.spaceq.player.schedule.ScheduleResolver
 import com.spaceq.player.store.ManifestStore
+import com.spaceq.player.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -49,6 +50,7 @@ class SyncEngine(
     private val store = ManifestStore(context)
     val media = MediaRepository(context, api.http)
     val playLog = PlayLog(context)
+    val updater = Updater(context, api)
 
     @Volatile private var active: Manifest? = store.loadActive()
     @Volatile private var pending: Manifest? = store.loadPending()
@@ -65,6 +67,7 @@ class SyncEngine(
     private val wakeDownloads = Channel<Unit>(Channel.CONFLATED)
     private val wakeReport = Channel<Unit>(Channel.CONFLATED)
     private val wakeManifest = Channel<Unit>(Channel.CONFLATED)
+    private val wakeUpdate = Channel<Unit>(Channel.CONFLATED)
 
     private fun applyRemoteSettings(m: Manifest?) {
         PlayerHub.remoteKeepOnTop = m?.keepOnTop
@@ -84,6 +87,28 @@ class SyncEngine(
         scope.launch(Dispatchers.IO) { manifestLoop() }
         scope.launch(Dispatchers.IO) { downloadLoop() }
         scope.launch(Dispatchers.IO) { reportLoop() }
+        scope.launch(Dispatchers.IO) { updateLoop() }
+    }
+
+    /** Status screen "Install app update". */
+    fun installUpdateNow() {
+        scope.launch(Dispatchers.IO) { creds.load()?.let { updater.installNow(it) } }
+    }
+
+    // ------------------------------------------------------------------ app updates
+
+    private suspend fun updateLoop() {
+        delay(60_000) // let the player settle after start / after an update
+        while (scope.isActive) {
+            try {
+                val cred = creds.load()
+                val m = pending ?: active
+                if (cred != null && m != null) updater.tick(cred, m.autoUpdate, m.updateCommandId)
+            } catch (t: Throwable) {
+                AppLog.e("Update loop error", t)
+            }
+            withTimeoutOrNull(5 * 60_000L) { wakeUpdate.receive() }
+        }
     }
 
     /** Status screen "Sync now". */
@@ -177,6 +202,8 @@ class SyncEngine(
             AppLog.i("New content from CMS (version ${m.version.take(8)}, ${m.contents.size} item(s))")
         }
         store.etag = r.etag
+        // "Install update now" from the CMS: the updater ignores ids it has already handled.
+        if (m.updateCommandId.isNotBlank()) wakeUpdate.trySend(Unit)
         if (m.syncCommandId.isNotBlank() && m.syncCommandId != ackPrefs.getString("acked", "")) {
             pendingAck = m.syncCommandId
             wakeReport.trySend(Unit)
@@ -350,7 +377,7 @@ class SyncEngine(
             items.put(JSONObject().put("id", c.id).put("t", c.title.take(120)).put("ty", c.type.name.take(6))
                 .put("s", c.sizeBytes).put("st", st.name).put("err", media.error(c)))
         }
-        return JSONObject()
+        return updater.statusJson(JSONObject())
             .put("appVersion", Config.appVersion)
             .put("uptimeSec", Uptime.seconds())
             .put("manifestVersion", active?.version ?: "")

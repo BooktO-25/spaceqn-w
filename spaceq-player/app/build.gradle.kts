@@ -22,8 +22,9 @@ android {
         applicationId = "com.spaceq.player"
         minSdk = 21
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        // CI passes the build number so every build is newer than the last (needed for updates).
+        versionCode = ((project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 2)
+        versionName = (project.findProperty("versionName") as String?) ?: "1.1.0"
         buildConfigField("String", "CMS_BASE_URL", "\"$cmsBaseUrl\"")
         buildConfigField("String", "PLAYER_KEY", "\"$playerKey\"")
     }
