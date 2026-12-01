@@ -1,0 +1,434 @@
+package com.spaceq.player.playback
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import com.spaceq.player.App
+import com.spaceq.player.core.AppLog
+import com.spaceq.player.core.Config
+import com.spaceq.player.core.PlayerHub
+import com.spaceq.player.core.ScreenMode
+import com.spaceq.player.core.TrustedClock
+import com.spaceq.player.model.Content
+import com.spaceq.player.model.ContentType
+import com.spaceq.player.model.Manifest
+import com.spaceq.player.report.PlayEvent
+import com.spaceq.player.schedule.ScheduleResolver
+import com.spaceq.player.service.PlayerService
+import com.spaceq.player.ui.IdleScreen
+import com.spaceq.player.ui.PairingScreen
+import com.spaceq.player.ui.RotatedStage
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * The only screen. Shows the pairing code, a first-run idle screen, or the content
+ * loop, and records every play. Swapping items is delegated to [Stage]; choosing them
+ * to [PlaybackEngine]; data comes from the app-wide SyncEngine via [PlayerHub].
+ */
+class PlayerActivity : Activity(), Stage.Callbacks {
+    private val scope = MainScope()
+    private val handler = Handler(Looper.getMainLooper())
+    private val sync get() = App.sync
+
+    private lateinit var rotated: RotatedStage
+    private lateinit var overlay: FrameLayout
+    private lateinit var pairing: PairingScreen
+    private lateinit var idle: IdleScreen
+    private lateinit var stage: Stage
+
+    private val engine = PlaybackEngine { isPlayable(it) }
+    private var manifest: Manifest? = null
+    private var mode: ScreenMode = ScreenMode.Starting
+
+    /** On screen now. */
+    private var current: Slot? = null
+    private var currentShownAt = 0L      // elapsedRealtime
+    private var currentStartedWall = 0L  // trusted wall clock, for the play log
+    /** Handed to the stage, not drawn yet. */
+    private var pendingSlot: Slot? = null
+    private var pendingSince = 0L
+    private var failuresInARow = 0
+
+    private val advance = Runnable { playNext() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_FULLSCREEN or
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        rotated = RotatedStage(this)
+        val content = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        overlay = FrameLayout(this)
+        pairing = PairingScreen(this).apply { visibility = View.GONE }
+        idle = IdleScreen(this).apply { visibility = View.GONE }
+        overlay.addView(idle, FrameLayout.LayoutParams(-1, -1))
+        overlay.addView(pairing, FrameLayout.LayoutParams(-1, -1))
+        rotated.addView(content)
+        rotated.addView(overlay)
+        root.addView(rotated, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+
+        stage = Stage(this, content, { Config.baseUrl(this) }, this)
+        PlayerService.start(this)
+
+        scope.launch { PlayerHub.mode.collect { onMode(it) } }
+        scope.launch { PlayerHub.status.collect { refreshOverlays() } }
+        scope.launch { PlayerHub.mediaReady.collect { if (current == null && pendingSlot == null) kick() } }
+        handler.post(ticker)
+    }
+
+    // ------------------------------------------------------------------ modes
+
+    private fun onMode(m: ScreenMode) {
+        mode = m
+        when (m) {
+            is ScreenMode.Playing -> {
+                manifest = m.manifest
+                rotated.rotationDegrees = m.manifest.rotation
+                if (current == null && pendingSlot == null) kick()
+            }
+            else -> {
+                // Pairing / starting: this TV has no content (or it was just removed). Stop the loop.
+                endCurrentPlay()
+                current = null
+                pendingSlot = null
+                handler.removeCallbacks(advance)
+                manifest = null
+                rotated.rotationDegrees = 0
+            }
+        }
+        refreshOverlays()
+    }
+
+    private fun refreshOverlays() {
+        val st = PlayerHub.status.value
+        val footer = "Display ${st.deviceId.ifBlank { "—" }} · v${Config.appVersion} · ${if (st.online) "online" else "offline"}"
+        when (val m = mode) {
+            is ScreenMode.Pairing -> {
+                pairing.bind(m.code, "${Config.baseUrl(this)}/?claim=${m.code}", footer)
+                pairing.visibility = View.VISIBLE
+                idle.visibility = View.GONE
+            }
+            ScreenMode.Starting -> {
+                pairing.visibility = View.GONE
+                idle.bind("Connecting to SpaceQ…", if (sync.isOnline()) "Getting a pairing code" else "Waiting for internet (Wi-Fi or cable)")
+                idle.visibility = View.VISIBLE
+            }
+            is ScreenMode.Playing -> {
+                pairing.visibility = View.GONE
+                // Only before the very first picture: after that the last frame always stays up.
+                if (!stage.hasPicture) {
+                    val detail = if (st.assetsTotal > 0) "Downloading content: ${st.assetsReady} of ${st.assetsTotal} ready" else "No content assigned to this display yet"
+                    idle.bind(st.deviceName.ifBlank { "SpaceQ Display" }, detail)
+                    idle.visibility = View.VISIBLE
+                } else {
+                    idle.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the loop
+
+    private fun kick() = handler.post { if (current == null && pendingSlot == null) playNext() }
+
+    private fun playNext() {
+        handler.removeCallbacks(advance)
+        val m = manifest ?: return
+        when (val next = engine.next(m, TrustedClock.now(), SystemClock.elapsedRealtime())) {
+            is Next.Play -> {
+                pendingSlot = next.slot
+                pendingSince = SystemClock.elapsedRealtime()
+                stage.present(next.slot, sync.media.fileFor(next.slot.content))
+            }
+            Next.Hold -> {
+                PlayerHub.beat()
+                handler.postDelayed(advance, 5_000)
+            }
+            Next.Nothing -> {
+                // Keep whatever is on screen; check again shortly (downloads, schedules, network).
+                PlayerHub.beat()
+                refreshOverlays()
+                handler.postDelayed(advance, 3_000)
+            }
+        }
+    }
+
+    override fun onShown(slot: Slot) {
+        if (slot !== pendingSlot) return
+        endCurrentPlay()
+        pendingSlot = null
+        current = slot
+        currentShownAt = SystemClock.elapsedRealtime()
+        currentStartedWall = TrustedClock.now()
+        failuresInARow = 0
+        PlayerHub.nowPlayingContentId = slot.content.id
+        PlayerHub.nowPlayingPlaylistId = slot.playlistId
+        PlayerHub.beat()
+        idle.visibility = View.GONE
+        handler.removeCallbacks(advance)
+        // Fixed-length items advance on a timer; videos without one advance when they end
+        // (with a 30-minute safety net).
+        handler.postDelayed(advance, slot.durationMs ?: 30 * 60_000L)
+    }
+
+    override fun onEnded(slot: Slot) {
+        if (slot === current) playNext()
+    }
+
+    override fun onFailed(slot: Slot, reason: String, brokenFile: Boolean) {
+        AppLog.w("Skipping \"${slot.content.title.ifBlank { slot.content.id }}\": $reason")
+        engine.markBad(slot.content.id, SystemClock.elapsedRealtime())
+        if (brokenFile) sync.reportBrokenFile(slot.content)
+        if (slot === pendingSlot) pendingSlot = null
+        if (slot === current) { endCurrentPlay(); current = null }
+        failuresInARow++
+        handler.removeCallbacks(advance)
+        handler.postDelayed(advance, if (failuresInARow > 5) 5_000 else 300)
+    }
+
+    /** Records the item that is leaving the screen. Plays shorter than a second aren't counted. */
+    private fun endCurrentPlay() {
+        val c = current ?: return
+        val m = manifest ?: return
+        val shownMs = SystemClock.elapsedRealtime() - currentShownAt
+        if (shownMs < 1_000) return
+        sync.playLog.record(PlayEvent(
+            contentId = c.content.id,
+            playlistId = c.playlistId,
+            title = c.content.title,
+            type = c.content.type.name,
+            startedAt = currentStartedWall,
+            durationMs = shownMs,
+            day = ScheduleResolver.localDay(m.timezone, currentStartedWall),
+        ))
+    }
+
+    private fun isPlayable(c: Content): Boolean = when (c.type) {
+        ContentType.IMAGE, ContentType.VIDEO -> sync.media.isReady(c)
+        ContentType.TEMPLATE -> c.pageContentJson != null && stage.canShowTemplates
+        ContentType.WEBSITE, ContentType.YOUTUBE -> stage.canShowWeb && sync.isOnline()
+        ContentType.UNKNOWN -> false
+    }
+
+    /** Every 5 s: prove the loop is healthy to the watchdog, retry anything waiting. */
+    private val ticker = object : Runnable {
+        override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            val cur = current
+            val overdue = cur != null && now - currentShownAt > (cur.durationMs ?: 30 * 60_000L) + 60_000
+            val stuckPreparing = pendingSlot != null && now - pendingSince > 30_000
+            if (stuckPreparing) {
+                AppLog.w("Item took too long to prepare, skipping")
+                pendingSlot?.let { onFailed(it, "prepare timeout", false) }
+            }
+            if (!overdue) PlayerHub.beat()
+            stage.maintain()
+            sync.tick()
+            if (mode is ScreenMode.Playing && current == null && pendingSlot == null && !handler.hasCallbacksCompat()) playNext()
+            handler.postDelayed(this, 5_000)
+        }
+    }
+
+    private fun Handler.hasCallbacksCompat(): Boolean =
+        if (Build.VERSION.SDK_INT >= 29) hasCallbacks(advance) else false
+
+    // ------------------------------------------------------------------ lifecycle
+
+    override fun onResume() {
+        super.onResume()
+        PlayerHub.activityResumed = true
+        immersive()
+    }
+
+    override fun onPause() {
+        PlayerHub.activityResumed = false
+        PlayerHub.lastActivityPauseAt = SystemClock.elapsedRealtime()
+        super.onPause()
+    }
+
+    override fun onStart() { super.onStart(); stage.resume() }
+    override fun onStop() { stage.pause(); super.onStop() }
+
+    override fun onDestroy() {
+        endCurrentPlay()
+        handler.removeCallbacksAndMessages(null)
+        scope.cancel()
+        stage.release()
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) immersive()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun immersive() {
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+    }
+
+    // ------------------------------------------------------------------ hidden status menu
+    // Open with: MENU / SETTINGS / INFO key, BACK ×5, long-press OK, or tap the top-left corner ×5.
+
+    private val backTaps = ArrayList<Long>()
+    private val cornerTaps = ArrayList<Long>()
+
+    private fun tapCount(list: ArrayList<Long>): Int {
+        val now = SystemClock.elapsedRealtime()
+        list.add(now)
+        list.removeAll { now - it > 3_000 }
+        return list.size
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO -> { showStatus(); return true }
+            KeyEvent.KEYCODE_BACK -> { if (tapCount(backTaps) >= 5) { backTaps.clear(); showStatus() }; return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { event.startTracking(); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) { showStatus(); return true }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN) {
+            val corner = 120 * resources.displayMetrics.density
+            if (ev.x < corner && ev.y < corner && tapCount(cornerTaps) >= 5) { cornerTaps.clear(); showStatus() }
+        }
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showStatus() {
+        val st = PlayerHub.status.value
+        val fmt = SimpleDateFormat("dd MMM HH:mm:ss", Locale.US)
+        fun t(ms: Long) = if (ms <= 0) "never" else fmt.format(Date(ms))
+        val media = sync.media
+        val text = buildString {
+            appendLine("Display ID: ${st.deviceId.ifBlank { "not registered" }}")
+            appendLine("Name: ${st.deviceName.ifBlank { "—" }}")
+            appendLine("App: v${Config.appVersion} · CMS: ${Config.baseUrl(this@PlayerActivity)}")
+            appendLine("Network: ${if (sync.isOnline()) "connected" else "OFFLINE"} · CMS reachable: ${if (st.online) "yes" else "no"}")
+            appendLine("Last sync: ${t(st.lastManifestAt)} · Last report: ${t(st.lastReportAt)}")
+            appendLine("Media: ${st.assetsReady}/${st.assetsTotal} ready, ${st.assetsDownloading} downloading, ${st.assetsFailed} failed")
+            appendLine("Storage: ${media.usedBytes() / 1_048_576} MB used, ${media.freeBytes() / 1_048_576} MB free")
+            appendLine("Plays waiting to upload: ${sync.playLog.queuedCount()}")
+            appendLine("Now playing: ${current?.content?.title ?: "—"}")
+            appendLine("Clock correction: ${TrustedClock.skewMs() / 1000} s")
+            appendLine("Display over other apps: ${if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this@PlayerActivity)) "allowed" else "NOT allowed"}")
+            if (AppLog.lastError.isNotBlank()) appendLine("Last error: ${AppLog.lastError}")
+            appendLine()
+            append(AppLog.tail(12))
+        }
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("SpaceQ Player status")
+            .setMessage(text)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Sync now") { _, _ -> sync.syncNow() }
+            .setNegativeButton("More…") { _, _ -> showMore() }
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showMore() {
+        val keep = Config.keepOnTop(this)
+        val items = arrayOf(
+            "Re-pair this TV (shows a new code)",
+            "Change CMS address",
+            "Keep player on top: ${if (keep) "ON" else "OFF"}",
+            "Allow 'Display over other apps'",
+            "Open Android settings (player pauses 10 min)",
+        )
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Player settings")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> confirmRepair()
+                    1 -> editBaseUrl()
+                    2 -> Config.setKeepOnTop(this, !keep)
+                    3 -> openOverlaySettings()
+                    4 -> openAndroidSettings()
+                }
+            }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun confirmRepair() {
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Re-pair this TV?")
+            .setMessage("This TV forgets its pairing and shows a new code. Delete the old display in the CMS afterwards.")
+            .setPositiveButton("Re-pair") { _, _ -> sync.resetIdentity() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun editBaseUrl() {
+        val input = EditText(this).apply {
+            setText(Config.baseUrl(this@PlayerActivity))
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+        }
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("CMS address")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.startsWith("https://")) {
+                    Config.setBaseUrl(this, url)
+                    AppLog.i("CMS address changed to $url")
+                    sync.syncNow()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openOverlaySettings() {
+        if (Build.VERSION.SDK_INT < 23) return
+        PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 5 * 60_000
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Throwable) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun openAndroidSettings() {
+        PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 10 * 60_000
+        try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Throwable) {}
+    }
+}

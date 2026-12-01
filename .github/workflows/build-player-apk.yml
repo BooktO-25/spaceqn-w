@@ -1,0 +1,49 @@
+name: Build SpaceQ Player APK
+on:
+  push:
+    branches: [uat, main, 'feature/native-player']
+    paths:
+      - 'spaceq-player/**'
+      - '.github/workflows/build-player-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spaceq-player
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 8.7
+      - name: Unit tests (schedules, playback order, manifest parsing)
+        run: gradle testDebugUnitTest --no-daemon
+      - name: Build APK
+        env:
+          PLAYER_REGISTRATION_KEY: ${{ secrets.PLAYER_REGISTRATION_KEY }}
+        run: gradle assembleDebug --no-daemon
+      - name: Name the APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk ../spaceq-player-v${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v5
+        with:
+          name: spaceq-player-apk
+          path: spaceq-player-v${{ github.run_number }}.apk
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/uat' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: .
+        run: |
+          gh release create "player-v${{ github.run_number }}" "spaceq-player-v${{ github.run_number }}.apk" \
+            --title "SpaceQ Player build ${{ github.run_number }}" \
+            --notes "Commit ${{ github.sha }}" \
+            --target "${{ github.sha }}"

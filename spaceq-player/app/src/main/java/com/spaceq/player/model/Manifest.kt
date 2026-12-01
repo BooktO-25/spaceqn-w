@@ -1,0 +1,153 @@
+package com.spaceq.player.model
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Mirror of the JSON returned by GET /api/player/manifest (see ARCHITECTURE.md). */
+data class Manifest(
+    val version: String,
+    val pollSeconds: Int,
+    val timezone: String,
+    val deviceId: String,
+    val deviceName: String,
+    val rotation: Int,
+    val syncCommandId: String,
+    val defaultPlaylistId: String?,
+    val assignedPlaylistIds: List<String>,
+    val broadcast: Broadcast?,
+    val playlists: List<Playlist>,
+    val contents: Map<String, Content>,
+    val raw: String,
+) {
+    fun playlist(id: String?): Playlist? = playlists.firstOrNull { it.id == id }
+
+    companion object {
+        fun parse(raw: String): Manifest {
+            val o = JSONObject(raw)
+            val dev = o.optJSONObject("device") ?: JSONObject()
+            val contents = o.optJSONArray("contents").objects().map(Content::parse).associateBy { it.id }
+            return Manifest(
+                version = o.optString("version"),
+                pollSeconds = o.optInt("pollSeconds", 60).coerceIn(15, 600),
+                timezone = o.optString("timezone", "Asia/Kolkata").ifBlank { "Asia/Kolkata" },
+                deviceId = dev.optString("id"),
+                deviceName = dev.optString("name"),
+                rotation = dev.optInt("rotation", 0).let { if (it in setOf(0, 90, 180, 270)) it else 0 },
+                syncCommandId = dev.optString("syncCommandId"),
+                defaultPlaylistId = o.optStringOrNull("defaultPlaylistId"),
+                assignedPlaylistIds = o.optJSONArray("assignedPlaylistIds").strings(),
+                broadcast = o.optJSONObject("broadcast")?.let {
+                    Broadcast(it.optString("playlistId"), it.optStringOrNull("expiresAt"))
+                },
+                playlists = o.optJSONArray("playlists").objects().map(Playlist::parse),
+                contents = contents,
+                raw = raw,
+            )
+        }
+    }
+}
+
+data class Broadcast(val playlistId: String, val expiresAt: String?)
+
+data class Playlist(
+    val id: String,
+    val name: String,
+    val loop: Boolean,
+    val shuffle: Boolean,
+    val schedules: List<ScheduleRule>,
+    val items: List<PlaylistItem>,
+) {
+    companion object {
+        fun parse(o: JSONObject) = Playlist(
+            id = o.optString("id"),
+            name = o.optString("name"),
+            loop = o.optBoolean("loop", true),
+            shuffle = o.optBoolean("shuffle", false),
+            schedules = o.optJSONArray("schedules").objects().map(ScheduleRule::parse),
+            items = o.optJSONArray("items").objects().map(PlaylistItem::parse),
+        )
+    }
+}
+
+data class ScheduleRule(
+    val startTime: String,
+    val endTime: String,
+    val daysOfWeek: List<Int>,
+    val startDate: String?,
+    val endDate: String?,
+    val priority: Double,
+) {
+    companion object {
+        fun parse(o: JSONObject) = ScheduleRule(
+            startTime = o.optString("startTime", "00:00"),
+            endTime = o.optString("endTime", "00:00"),
+            daysOfWeek = o.optJSONArray("daysOfWeek").ints(),
+            startDate = o.optStringOrNull("startDate"),
+            endDate = o.optStringOrNull("endDate"),
+            priority = o.optDouble("priority", 0.0),
+        )
+    }
+}
+
+data class PlaylistItem(
+    val id: String,
+    val contentId: String,
+    /** Per-item override; null means use the content's own duration. */
+    val durationSeconds: Double?,
+    val fitContain: Boolean,
+    val zoom: Float,
+    val rotation: Int,
+) {
+    companion object {
+        fun parse(o: JSONObject) = PlaylistItem(
+            id = o.optString("id"),
+            contentId = o.optString("contentId"),
+            durationSeconds = if (o.isNull("durationSeconds")) null else o.optDouble("durationSeconds").takeIf { it > 0 },
+            fitContain = o.optString("fit") == "CONTAIN",
+            zoom = o.optDouble("zoom", 1.0).toFloat().coerceIn(1f, 3f),
+            rotation = o.optInt("rotation", 0),
+        )
+    }
+}
+
+enum class ContentType { IMAGE, VIDEO, TEMPLATE, WEBSITE, YOUTUBE, UNKNOWN;
+    /** Downloaded to disk and played from the file. */
+    val isFile: Boolean get() = this == IMAGE || this == VIDEO
+}
+
+data class Content(
+    val id: String,
+    val type: ContentType,
+    val title: String,
+    val url: String,
+    val durationSeconds: Double,
+    val revision: String,
+    val sizeBytes: Long,
+    val pageContentJson: String?,
+) {
+    companion object {
+        fun parse(o: JSONObject) = Content(
+            id = o.optString("id"),
+            type = try { ContentType.valueOf(o.optString("type")) } catch (_: Exception) { ContentType.UNKNOWN },
+            title = o.optString("title"),
+            url = o.optString("url"),
+            durationSeconds = o.optDouble("durationSeconds", 0.0).let { if (it.isNaN()) 0.0 else it },
+            revision = o.optString("revision"),
+            sizeBytes = o.optLong("sizeBytes", 0L),
+            pageContentJson = o.optJSONObject("pageContent")?.toString(),
+        )
+    }
+}
+
+// ---- small org.json helpers ----
+internal fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+internal fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it, "").ifBlank { null } }
+
+internal fun JSONArray?.ints(): List<Int> =
+    if (this == null) emptyList() else (0 until length()).map { optInt(it, -1) }.filter { it in 0..6 }
+
+internal fun JSONObject.optStringOrNull(key: String): String? =
+    if (!has(key) || isNull(key)) null else optString(key).ifBlank { null }
