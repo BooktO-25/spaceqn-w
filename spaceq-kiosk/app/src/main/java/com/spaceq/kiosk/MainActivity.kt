@@ -6,6 +6,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -21,6 +23,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,14 +43,33 @@ class MainActivity : Activity() {
     private var lastTapTime = 0L
 
     private val retryRunnable = Runnable {
-        loadedUrl?.let { webView.loadUrl(it) }
+        loadedUrl?.let { loadPage(it) }
     }
 
     private val reloadRunnable = object : Runnable {
         override fun run() {
-            loadedUrl?.let { webView.loadUrl(it) }
+            loadedUrl?.let { loadPage(it) }
             scheduleReload()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun online(): Boolean {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        return if (Build.VERSION.SDK_INT >= 23) {
+            val n = cm.activeNetwork ?: return false
+            val c = cm.getNetworkCapabilities(n) ?: return false
+            c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } else {
+            cm.activeNetworkInfo?.isConnected == true
+        }
+    }
+
+    /** Offline: load the page shell from the WebView cache instead of failing. */
+    private fun loadPage(url: String) {
+        webView.settings.cacheMode =
+            if (online()) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
+        webView.loadUrl(url)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -80,7 +102,15 @@ class MainActivity : Activity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
+        webView.addJavascriptInterface(NativeBridge(), "SpaceQNative")
+
         webView.webViewClient = object : WebViewClient() {
+            // Serve stored images/videos from disk (offline + no repeat Cloudinary downloads).
+            override fun shouldInterceptRequest(
+                view: WebView, request: WebResourceRequest
+            ): WebResourceResponse? =
+                MediaCache.serve(request.url.toString(), request.method, request.requestHeaders)
+
             override fun onReceivedError(
                 view: WebView, request: WebResourceRequest, error: WebResourceError
             ) {
@@ -150,7 +180,7 @@ class MainActivity : Activity() {
         webView.onResume()
         if (url != loadedUrl) {
             loadedUrl = url
-            webView.loadUrl(url)
+            loadPage(url)
         }
         scheduleReload()
     }

@@ -84,6 +84,21 @@ class SettingsActivity : Activity() {
         }
         col.addView(pinInput)
 
+        col.addView(label("Offline media limit in MB (default 1024 = 1 GB)"))
+        val limitInput = EditText(this).apply {
+            setText(Prefs.cacheLimitMb(this@SettingsActivity).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+        }
+        col.addView(limitInput)
+
+        val cacheInfo = TextView(this).apply {
+            textSize = 13f
+            text = "Stored offline: ${MediaCache.usedBytes() / (1024 * 1024)} MB in " +
+                "${MediaCache.fileCount()} files"
+        }
+        col.addView(cacheInfo)
+
         val bootBox = CheckBox(this).apply {
             text = "Start automatically on boot"
             isChecked = Prefs.startOnBoot(this@SettingsActivity)
@@ -117,7 +132,16 @@ class SettingsActivity : Activity() {
         }
 
         col.addView(Button(this).apply {
-            text = "Clear cache & cookies"
+            text = "Clear offline media (re-downloads what is assigned)"
+            setOnClickListener {
+                MediaCache.clearAll()
+                cacheInfo.text = "Stored offline: 0 MB in 0 files"
+                Toast.makeText(this@SettingsActivity, "Offline media cleared", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        col.addView(Button(this).apply {
+            text = "Reset web data (cache, cookies; the screen must be re-paired)"
             setOnClickListener {
                 WebView(this@SettingsActivity).apply { clearCache(true); destroy() }
                 CookieManager.getInstance().removeAllCookies(null)
@@ -138,6 +162,7 @@ class SettingsActivity : Activity() {
                 this, u, minutes, pinInput.text.toString(),
                 bootBox.isChecked, keepBox.isChecked
             )
+            Prefs.setCacheLimitMb(this, (limitInput.text.toString().toIntOrNull() ?: 1024).coerceAtLeast(64))
             Foreground.syncService(this)
             startActivity(
                 Intent(this, MainActivity::class.java)
