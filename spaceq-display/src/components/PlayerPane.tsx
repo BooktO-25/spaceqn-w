@@ -18,12 +18,35 @@ interface PlayerPaneProps {
    * used by the real kiosk to record playback telemetry. Not used by the
    * dashboard preview. */
   onPlaybackStart?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
+  /** Fires once for EVERY playlist slot that starts (every zone, and also when the
+   * same asset repeats, e.g. a one-item playlist). Used for the per-asset play log. */
+  onAssetPlay?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
 }
 
-export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart }) => {
+// 1x1 black pixel: stops the browser/WebView drawing its own white play-icon placeholder.
+const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+// Signage video must never sit paused or stalled: retry play, and reload after errors/stalls.
+function keepVideoPlaying(v: HTMLVideoElement | null) {
+  if (!v || (v as any).__keep) return;
+  (v as any).__keep = true;
+  const play = () => { v.play().catch(() => {}); };
+  let stallTimer: number | undefined;
+  const reload = () => { try { v.load(); } catch {} play(); };
+  v.addEventListener('loadeddata', play);
+  v.addEventListener('canplay', play);
+  v.addEventListener('pause', () => { if (!v.ended) setTimeout(play, 300); });
+  v.addEventListener('error', () => { window.setTimeout(reload, 3000); });
+  v.addEventListener('stalled', () => { window.clearTimeout(stallTimer); stallTimer = window.setTimeout(reload, 8000); });
+  v.addEventListener('playing', () => window.clearTimeout(stallTimer));
+}
+
+export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart, onAssetPlay }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playbackOrder, setPlaybackOrder] = useState<number[]>([]);
   const [orderCursor, setOrderCursor] = useState(0);
+  // Increments every time the auto-advance timer fires, so a repeat of the same asset still counts as a new play.
+  const [playSeq, setPlaySeq] = useState(0);
 
   const playlistItems = playlist?.items || [];
 
@@ -133,29 +156,26 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
     }
   }, [playlistItems.length, currentIndex, playbackOrder, orderCursor, playlist?.shuffle]);
 
-  // Auto-advance. Loop and Shuffle are real playlist controls: shuffle creates
-  // a randomized pass, and loop starts a fresh pass when the current pass ends.
+  // Auto-advance the normal playlist. No campaign insertion or ad rotation.
   useEffect(() => {
     if (playlistItems.length === 0 || playbackOrder.length === 0) return;
     if (playlist?.loop === false && orderCursor >= playbackOrder.length - 1) return;
 
     const timer = setTimeout(() => {
+      setPlaySeq(seq => seq + 1);
       let nextOrder = playbackOrder;
       let nextCursor = orderCursor + 1;
-
       if (nextCursor >= nextOrder.length) {
         nextOrder = buildPlaybackOrder(playlistItems.length, Boolean(playlist?.shuffle));
         nextCursor = 0;
         setPlaybackOrder(nextOrder);
       }
-
       const nextIndex = nextOrder[nextCursor];
       if (typeof nextIndex === 'number') {
         setOrderCursor(nextCursor);
         setCurrentIndex(nextIndex);
       }
     }, currentDurationSeconds * 1000);
-
     return () => clearTimeout(timer);
   }, [orderCursor, playbackOrder, playlistItems.length, currentDurationSeconds, playlist?.loop, playlist?.shuffle]);
 
@@ -179,6 +199,24 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeContent?.id]);
+
+  // Per-asset play log: one event per slot, using the scheduled item (not the
+  // briefly lagging displayed frame) so the right asset is credited.
+  const lastCountedRef = useRef<{ seq: number; id: string } | null>(null);
+  const slotContentId = activePlaylistItem?.contentId;
+  useEffect(() => {
+    if (!slotContentId) return;
+    const last = lastCountedRef.current;
+    if (last && last.seq === playSeq && last.id === slotContentId) return;
+    lastCountedRef.current = { seq: playSeq, id: slotContentId };
+    const known = candidateContent || displayedContentRef.current;
+    onAssetPlay?.({
+      contentId: slotContentId,
+      title: known && known.id === slotContentId ? known.title : '',
+      durationSeconds: currentDurationSeconds,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotContentId, playSeq]);
 
   const nextPlaylistIndex = playbackOrder.length > 0
     ? playbackOrder[(orderCursor + 1) % playbackOrder.length]
@@ -261,8 +299,14 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
               loop
               playsInline
               preload="auto"
+              controls={false}
+              disablePictureInPicture
+              controlsList="nofullscreen nodownload noremoteplayback"
+              tabIndex={-1}
+              poster={BLANK_POSTER}
               className="w-full h-full"
-              style={mediaFrameStyle}
+              style={{ ...mediaFrameStyle, backgroundColor: '#000' }}
+              ref={keepVideoPlaying}
             />
           )}
 

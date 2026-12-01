@@ -33,6 +33,8 @@ interface PlayerViewProps {
    * kiosk to record playback telemetry. Left undefined in the dashboard
    * preview, which shouldn't count as real playback. */
   onPlaybackStart?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
+  /** Fires for every slot start in every zone (per-asset play log on the real kiosk). */
+  onAssetPlay?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
 }
 
 export const PlayerView: React.FC<PlayerViewProps> = ({
@@ -44,6 +46,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   darkMode,
   kioskMode = false,
   onPlaybackStart,
+  onAssetPlay,
 }) => {
   const [isSimulatedOffline, setIsSimulatedOffline] = useState(false);
   const [heartbeatCounter, setHeartbeatCounter] = useState(30);
@@ -127,7 +130,6 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
       const activeMascot = globalMascot?.enabled ? globalMascot : selectedMascot;
       setMascotConfig(activeMascot?.enabled ? activeMascot : null);
 
-      // QR information campaigns use their own device assignment list.
       // Global QR stays the master; otherwise a device-selected QR can run.
       const selectedQr = Array.isArray(deviceConfig?.qr?.deviceIds)
         && deviceConfig.qr.deviceIds.includes(device.id)
@@ -397,6 +399,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                         zoneLabel={`Zone ${i + 1}`}
                         onStatusChange={i === 0 ? setPrimaryStatus : undefined}
                         onPlaybackStart={i === 0 ? onPlaybackStart : undefined}
+                        onAssetPlay={onAssetPlay}
                       />
                     </div>
                   ))}
@@ -413,6 +416,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                     zoneLabel={`Zone ${i + 1}`}
                     onStatusChange={i === 0 ? setPrimaryStatus : undefined}
                     onPlaybackStart={i === 0 ? onPlaybackStart : undefined}
+                    onAssetPlay={onAssetPlay}
                   />
                 </div>
               ))}
@@ -433,6 +437,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                     zoneLabel={isSplit ? `Zone ${i + 1}` : undefined}
                     onStatusChange={i === 0 ? setPrimaryStatus : undefined}
                     onPlaybackStart={i === 0 ? onPlaybackStart : undefined}
+                    onAssetPlay={onAssetPlay}
                   />
                 </div>
               </React.Fragment>
@@ -578,6 +583,8 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
             })()}
           />
         )}
+
+
       </div>
 
       {/* Bottom Status Ticker — dashboard preview only */}

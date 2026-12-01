@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { doc, onSnapshot, setDoc, updateDoc, increment } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc, increment, deleteField, FieldPath } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Device, Playlist, ContentItem } from '../types';
 import { PlayerView } from './PlayerView';
@@ -10,6 +10,27 @@ import QRCode from 'qrcode';
 const STORAGE_KEY = 'spaceq_device_id';
 const APP_VERSION = 'v2.2.2-kiosk';
 const OFFLINE_SNAPSHOT_KEY = 'spaceq_offline_cycle_v1';
+
+// Per-asset play log. Counts live in localStorage (survive reboots and offline periods)
+// and are sent to the CMS with the 30 s heartbeat; sent counts are then subtracted.
+type PlayLog = Record<string, Record<string, { t: string; p: number; s: number }>>;
+const PLAY_LOG_KEY = 'spaceq_play_log_v1';
+const indiaDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+function readPlayLog(): PlayLog {
+  try { return JSON.parse(localStorage.getItem(PLAY_LOG_KEY) || '{}') as PlayLog; } catch { return {}; }
+}
+function subtractPlayLog(current: PlayLog, sent: PlayLog): PlayLog {
+  const out: PlayLog = {};
+  for (const [day, assets] of Object.entries(current)) {
+    for (const [id, a] of Object.entries(assets)) {
+      const done = sent[day]?.[id];
+      const p = a.p - (done?.p || 0);
+      if (p <= 0) continue;
+      (out[day] || (out[day] = {}))[id] = { t: a.t, p, s: Math.max(0, a.s - (done?.s || 0)) };
+    }
+  }
+  return out;
+}
 
 function generateCode(): string {
   // 6-digit numeric code, easy to read and type from across a room.
@@ -313,10 +334,10 @@ export const KioskDisplay: React.FC = () => {
   // This runs in the background and never blocks current playback.
   useEffect(() => {
     if (!device?.businessId) return;
-    const urls: string[] = [];
+    const urls: { u: string; id: string; t: string; v: string }[] = [];
     for (const item of contents) {
       if (item.type !== 'IMAGE' && item.type !== 'VIDEO') continue;
-      urls.push(item.url);
+      urls.push({ u: item.url, id: item.id, t: (item.title || '').slice(0, 120), v: item.updatedAt || '' });
       try { (window as any).SpaceQNative?.cacheMedia?.(item.url); } catch {}
     }
     // Tell the native player the full assigned list so it can delete files that are
@@ -325,6 +346,103 @@ export const KioskDisplay: React.FC = () => {
       try { (window as any).SpaceQNative?.setAssignedMedia?.(JSON.stringify(urls)); } catch {}
     }
   }, [device?.businessId, contents]);
+
+  useEffect(() => {
+    try { (window as any).SpaceQNative?.setDeviceInfo?.(deviceId || '', device?.name || ''); } catch {}
+  }, [deviceId, device?.name]);
+
+  const contentsRef = useRef(contents);
+  contentsRef.current = contents;
+  const reportInFlightRef = useRef(false);
+  const syncSigRef = useRef('');
+  const syncSentAtRef = useRef(0);
+  const evSeqSentRef = useRef(-1);
+
+  const handleAssetPlay = (event: { contentId: string; title: string; durationSeconds: number }) => {
+    try {
+      const playing = contentsRef.current.find(c => c.id === event.contentId);
+      if (playing && (playing.type === 'IMAGE' || playing.type === 'VIDEO')) {
+        (window as any).SpaceQNative?.setNowPlaying?.(playing.url); // never delete what is on screen
+      }
+    } catch {}
+    try {
+      const day = indiaDay();
+      const log = readPlayLog();
+      const dayLog = log[day] || (log[day] = {});
+      const entry = dayLog[event.contentId] || (dayLog[event.contentId] = { t: '', p: 0, s: 0 });
+      entry.p += 1;
+      entry.s += Math.max(0, Math.round(event.durationSeconds || 0));
+      if (event.title) entry.t = event.title.slice(0, 120);
+      const days = Object.keys(log).sort();
+      while (days.length > 35) delete log[days.shift() as string];
+      localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(log));
+    } catch {}
+  };
+
+  // Sends unsent play counts plus what the TV has stored (native player only).
+  const reportMedia = async (deviceToken: string) => {
+    if (!deviceId || reportInFlightRef.current) return;
+    const plays = readPlayLog();
+    let sync: Record<string, unknown> | null = null;
+    let evSeq = 0;
+    try {
+      const native = (window as any).SpaceQNative;
+      if (native?.getCacheInfo) {
+        const info = JSON.parse(native.getCacheInfo());
+        evSeq = Number(info.evSeq) || 0;
+        // Send the full inventory when it changed, otherwise only every 5 minutes as a "still verified" tick.
+        const sig = JSON.stringify([info.summary, info.items, info.usedBytes, info.deviceFree, info.net, info.lastSyncAt]);
+        const due = sig !== syncSigRef.current || Date.now() - syncSentAtRef.current > 5 * 60_000;
+        if (due) {
+          sync = {
+            usedBytes: info.usedBytes, limitBytes: info.limitBytes,
+            deviceTotal: info.deviceTotal, deviceFree: info.deviceFree,
+            lastSyncAt: info.lastSyncAt, app: info.app, net: info.net,
+            summary: info.summary, items: info.items,
+            events: evSeq !== evSeqSentRef.current ? info.events : undefined,
+          };
+          (sync as any).__sig = sig;
+        }
+      }
+    } catch {}
+    if (!sync && Object.keys(plays).length === 0) return;
+    reportInFlightRef.current = true;
+    try {
+      // Same unauthenticated, field-scoped Firestore write path as the playback telemetry above.
+      const args: unknown[] = [];
+      for (const [day, assets] of Object.entries(plays)) {
+        for (const [id, a] of Object.entries(assets)) {
+          if (!a || a.p <= 0) continue;
+          args.push(new FieldPath('playStats', day, id, 't'), a.t || '');
+          args.push(new FieldPath('playStats', day, id, 'p'), increment(a.p));
+          if (a.s > 0) args.push(new FieldPath('playStats', day, id, 's'), increment(a.s));
+        }
+      }
+      if (sync) {
+        const { __sig, events, ...rest } = sync as Record<string, any>;
+        args.push('mediaSync', { ...JSON.parse(JSON.stringify(rest)), updatedAt: new Date().toISOString() });
+        args.push('storageCachedMb', Math.round((Number(rest.usedBytes) || 0) / (1024 * 1024)));
+        if (events) args.push('mediaEvents', events);
+      }
+      if (args.length === 0) return;
+      await (updateDoc as any)(doc(db, 'devices', deviceId), ...args);
+      try { (window as any).SpaceQNative?.setCmsStatus?.(true); } catch {}
+      localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(subtractPlayLog(readPlayLog(), plays)));
+      if (sync) {
+        syncSigRef.current = (sync as any).__sig;
+        syncSentAtRef.current = Date.now();
+        if ((sync as any).events) evSeqSentRef.current = evSeq;
+      }
+    } catch (err) {
+      try { (window as any).SpaceQNative?.setCmsStatus?.(false); } catch {}
+      console.warn('Media report failed (needs the updated Firestore rules):', err);
+    } finally {
+      reportInFlightRef.current = false;
+    }
+  };
+  const prunedRef = useRef(false);
+  const reportMediaRef = useRef(reportMedia);
+  reportMediaRef.current = reportMedia;
 
   // 5. Heartbeat + playback telemetry. The kiosk is unauthenticated, so
   // Firestore rules intentionally allow only the specific fields touched
@@ -377,6 +495,18 @@ export const KioskDisplay: React.FC = () => {
         lastSeenAt: new Date().toISOString(),
         status: device.businessId ? 'ONLINE' : 'PAIRING',
       }).catch(err => console.warn('Heartbeat failed:', err));
+      void reportMediaRef.current('');
+      // Once per session, drop play history older than 60 days so the device doc stays small.
+      if (!prunedRef.current && device.playStats) {
+        prunedRef.current = true;
+        const cutoff = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+        const old = Object.keys(device.playStats).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < cutoff);
+        if (old.length) {
+          const a: unknown[] = [];
+          old.forEach(d => a.push(new FieldPath('playStats', d), deleteField()));
+          (updateDoc as any)(doc(db, 'devices', deviceId), ...a).catch(() => {});
+        }
+      }
     };
     beat();
     const interval = setInterval(beat, 30000);
@@ -438,6 +568,7 @@ export const KioskDisplay: React.FC = () => {
           darkMode={true}
           kioskMode
           onPlaybackStart={handlePlaybackStart}
+          onAssetPlay={handleAssetPlay}
         />
 
         {/* Remote sync is intentionally non-visual: never interrupt playback. */}

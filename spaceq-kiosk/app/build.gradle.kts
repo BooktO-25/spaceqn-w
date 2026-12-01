@@ -11,8 +11,8 @@ android {
         applicationId = "com.spaceq.kiosk"
         minSdk = 21
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 8
+        versionName = "1.5"
     }
 
     buildTypes {

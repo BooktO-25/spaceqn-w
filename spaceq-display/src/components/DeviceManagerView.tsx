@@ -22,8 +22,10 @@ import {
   CalendarClock,
   Lock,
   X,
-  RefreshCw
+  RefreshCw,
+  BarChart3
 } from 'lucide-react';
+import { DeviceMediaPanel } from './DeviceMediaPanel';
 
 interface DeviceManagerViewProps {
   devices: Device[];
@@ -69,6 +71,7 @@ export const DeviceManagerView: React.FC<DeviceManagerViewProps> = ({
   const [defaultPlaylistId, setDefaultPlaylistId] = useState(playlists.filter(p => p.businessId === selectedBusiness.id)[0]?.id || '');
   const [orientation, setOrientation] = useState<'LANDSCAPE' | 'PORTRAIT'>('LANDSCAPE');
   const [scheduleDeviceId, setScheduleDeviceId] = useState<string | null>(null);
+  const [mediaDeviceId, setMediaDeviceId] = useState<string | null>(null);
   const [pairError, setPairError] = useState('');
   const [isPairing, setIsPairing] = useState(false);
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
@@ -329,6 +332,14 @@ export const DeviceManagerView: React.FC<DeviceManagerViewProps> = ({
                   </button>
                 )}
 
+                <button
+                  onClick={() => setMediaDeviceId(device.id)}
+                  title="Stored files & play counts"
+                  className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                </button>
+
                 {canManage && (
                   <>
                     <button
@@ -519,6 +530,12 @@ export const DeviceManagerView: React.FC<DeviceManagerViewProps> = ({
           </div>
         </div>
       )}
+
+      {mediaDeviceId && (() => {
+        const device = devices.find(d => d.id === mediaDeviceId);
+        if (!device) return null;
+        return <DeviceMediaPanel device={device} onClose={() => setMediaDeviceId(null)} />;
+      })()}
 
       {/* Edit Playlist Assignment Modal */}
       {scheduleDeviceId && (() => {

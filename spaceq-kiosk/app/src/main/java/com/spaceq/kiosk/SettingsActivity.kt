@@ -98,6 +98,10 @@ class SettingsActivity : Activity() {
                 "${MediaCache.fileCount()} files"
         }
         col.addView(cacheInfo)
+        col.addView(Button(this).apply {
+            text = "Device & stored media"
+            setOnClickListener { startActivity(Intent(this@SettingsActivity, StoredMediaActivity::class.java)) }
+        })
 
         col.addView(label("Known Wi-Fi networks (joined automatically when there is no internet)"))
         val wifiBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -173,6 +177,20 @@ class SettingsActivity : Activity() {
             isChecked = Prefs.keepOnTop(this@SettingsActivity)
         }
         col.addView(keepBox)
+
+        val setupBox = CheckBox(this).apply {
+            text = "Setup mode: pause keep-on-top for 15 minutes (resumes by itself)"
+            isChecked = Prefs.setupActive(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on ->
+                Prefs.setSetupMinutes(this@SettingsActivity, if (on) 15 else 0)
+                Toast.makeText(
+                    this@SettingsActivity,
+                    if (on) "Setup mode ON for 15 min" else "Setup mode OFF - kiosk will take over again",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        col.addView(setupBox)
 
         overlayStatus = TextView(this).apply { textSize = 13f }
         col.addView(overlayStatus)

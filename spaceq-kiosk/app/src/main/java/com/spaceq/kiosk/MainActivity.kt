@@ -134,6 +134,17 @@ class MainActivity : Activity() {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            // Replace the white "play triangle" WebView paints while a video loads/stalls.
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap? {
+                val b = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+                b.eraseColor(Color.BLACK)
+                return b
+            }
+
+            override fun getVideoLoadingProgressView(): View? = View(this@MainActivity).apply {
+                setBackgroundColor(Color.BLACK)
+            }
+
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                 if (customView != null) {
                     callback.onCustomViewHidden()
