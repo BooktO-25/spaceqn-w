@@ -191,6 +191,13 @@ service cloud.firestore {
         && request.resource.data.businessId == getUserBusinessId();
     }
 
+    // Proof-of-play rows from native SpaceQ Players. Written only by the server
+    // (api/player/report, Admin credentials); owners can read their own.
+    match /playLogs/{logId} {
+      allow read: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(resource.data.businessId) || getUserBusinessId() == resource.data.businessId);
+      allow write: if false;
+    }
+
     match /contents/{contentId} {
       allow read: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(resource.data.businessId) || getUserBusinessId() == resource.data.businessId);
       allow create: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(request.resource.data.businessId) || (canManageContent() && getUserBusinessId() == request.resource.data.businessId));

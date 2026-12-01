@@ -69,6 +69,17 @@ export async function firestoreCommit(writes: unknown[]): Promise<Response> {
   });
 }
 
+/** Reads several documents in one request. `paths` are relative, e.g. "playlists/abc". */
+export async function firestoreBatchGet(paths: string[]): Promise<Response> {
+  const account = loadServiceAccount();
+  const root = `projects/${account.project_id}/databases/(default)/documents`;
+  return authenticatedFetch(`https://firestore.googleapis.com/v1/${root}:batchGet`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ documents: paths.map(p => `${root}/${p.replace(/^\/+/, '')}`) }),
+  });
+}
+
 export function getFirebaseProjectId(): string {
   return loadServiceAccount().project_id;
 }

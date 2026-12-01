@@ -4,6 +4,7 @@ import App from './App.tsx';
 import {KioskDisplay} from './components/KioskDisplay.tsx';
 import { RateCardPage } from './components/RateCardPage.tsx';
 import { PublicInfoPage } from './components/PublicInfoPage.tsx';
+import { PlayerRenderPage } from './components/PlayerRenderPage.tsx';
 import './index.css';
 
 // Every physical TV/display opens this exact same fixed path — no device ID,
@@ -23,9 +24,11 @@ const isPublicInfo = path === '/info';
 // itself, it's just a different landing screen for people who already have
 // Super Admin access).
 const isAdminEntrance = path === '/willgax';
+// Native SpaceQ Player: renders CMS-built pages inside the app's WebView.
+const isPlayerRender = path === '/player-render';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isKiosk ? <KioskDisplay /> : isRateCard ? <RateCardPage /> : isPublicInfo ? <PublicInfoPage /> : <App isAdminEntrance={isAdminEntrance} />}
+    {isPlayerRender ? <PlayerRenderPage /> : isKiosk ? <KioskDisplay /> : isRateCard ? <RateCardPage /> : isPublicInfo ? <PublicInfoPage /> : <App isAdminEntrance={isAdminEntrance} />}
   </StrictMode>,
 );
