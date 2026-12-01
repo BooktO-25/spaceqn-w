@@ -108,6 +108,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             is ScreenMode.Playing -> {
                 manifest = m.manifest
                 rotated.rotationDegrees = m.manifest.rotation
+                stage.stageRotation = m.manifest.rotation
                 if (current == null && pendingSlot == null) kick()
             }
             else -> {
