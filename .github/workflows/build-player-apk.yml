@@ -1,0 +1,72 @@
+name: Build SpaceQ Player APK
+on:
+  push:
+    branches: [uat, main, 'feature/native-player']
+    paths:
+      - 'spaceq-player/**'
+      - '.github/workflows/build-player-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spaceq-player
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 8.7
+      - name: Unit tests (schedules, playback order, manifest parsing)
+        run: gradle testDebugUnitTest --no-daemon
+      - name: Restore the permanent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.PLAYER_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/player.p12"
+            echo "PLAYER_KEYSTORE_FILE=$RUNNER_TEMP/player.p12" >> "$GITHUB_ENV"
+            echo "Signing with the permanent SpaceQ key."
+          else
+            echo "::warning::PLAYER_KEYSTORE_B64 secret not set: this APK is signed with a throwaway key. Don't install it on screens; later builds won't update over it."
+          fi
+      - name: Build APK
+        env:
+          PLAYER_REGISTRATION_KEY: ${{ secrets.PLAYER_REGISTRATION_KEY }}
+          PLAYER_KEYSTORE_PASSWORD: ${{ secrets.PLAYER_KEYSTORE_PASSWORD }}
+        # main builds talk to production; every other branch to the UAT deployment.
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then URL=https://spaceqn-w.vercel.app; else URL=https://spaceqn-w-git-uat-spaceq1.vercel.app; fi
+          echo "CMS address baked into this APK: $URL"
+          gradle assembleRelease --no-daemon -PcmsBaseUrl=$URL
+      - name: Check the signature
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$APK" | grep -i "SHA-256" || true
+      - name: Name the APK
+        run: |
+          ENV=$([ "${{ github.ref }}" = "refs/heads/main" ] && echo prod || echo uat)
+          cp app/build/outputs/apk/release/app-release.apk ../spaceq-player-$ENV-v${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v5
+        with:
+          name: spaceq-player-apk
+          path: spaceq-player-*-v${{ github.run_number }}.apk
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/uat' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: .
+        run: |
+          ENV=$([ "${{ github.ref }}" = "refs/heads/main" ] && echo prod || echo uat)
+          gh release create "player-$ENV-v${{ github.run_number }}" spaceq-player-$ENV-v${{ github.run_number }}.apk \
+            --title "SpaceQ Player ($ENV) build ${{ github.run_number }}" \
+            --notes "Commit ${{ github.sha }}" \
+            --target "${{ github.sha }}"

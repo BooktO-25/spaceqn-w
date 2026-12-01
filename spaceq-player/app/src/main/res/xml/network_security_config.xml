@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Older TVs ship outdated root certificates; bundle the roots used by Vercel, Cloudinary and Firebase. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/gts_root_r1" />
+            <certificates src="@raw/gts_root_r4" />
+            <certificates src="@raw/digicert_global_root_g2" />
+            <certificates src="@raw/usertrust_rsa_certification_authority" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
