@@ -129,6 +129,10 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         orientation: d.orientation === 'PORTRAIT' ? 'PORTRAIT' : 'LANDSCAPE',
         rotation: [0, 90, 180, 270].includes(num(d.rotation, 0)) ? num(d.rotation, 0) : 0,
         syncCommandId: typeof d.syncCommandId === 'string' ? d.syncCommandId : '',
+        // "Come back" watchdog, set per screen in the CMS. null = use the TV's own setting.
+        keepOnTop: typeof d.playerKeepOnTop === 'boolean' ? d.playerKeepOnTop : null,
+        comeBackSeconds: Number.isFinite(Number(d.playerComeBackSeconds)) && Number(d.playerComeBackSeconds) > 0
+          ? Math.min(3600, Math.max(5, Math.round(Number(d.playerComeBackSeconds)))) : null,
       },
       defaultPlaylistId: defaultId || null,
       assignedPlaylistIds: assigned,

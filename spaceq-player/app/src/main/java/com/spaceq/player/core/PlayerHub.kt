@@ -55,6 +55,9 @@ object PlayerHub {
     // ---- watchdog signals ----
     @Volatile var activityResumed: Boolean = false
     @Volatile var lastActivityPauseAt: Long = 0
+    /** "Come back" settings pushed from the CMS (null = not set there, use the TV's own). */
+    @Volatile var remoteKeepOnTop: Boolean? = null
+    @Volatile var remoteComeBackSeconds: Int? = null
     /** Set when someone opens Android settings from the status screen, so the player doesn't jump back. */
     @Volatile var watchdogSuspendedUntil: Long = 0
     /** Updated by the playback loop every time it shows or keeps an item; stale = stuck. */

@@ -347,7 +347,9 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             appendLine("Plays waiting to upload: ${sync.playLog.queuedCount()}")
             appendLine("Now playing: ${current?.content?.title ?: "—"}")
             appendLine("Clock correction: ${TrustedClock.skewMs() / 1000} s")
-            appendLine("Display over other apps: ${if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this@PlayerActivity)) "allowed" else "NOT allowed"}")
+            appendLine("Display over other apps: ${if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this@PlayerActivity)) "allowed" else "NOT allowed (player can't come back by itself)"}")
+            appendLine("Come back: ${if (Config.effectiveKeepOnTop(this@PlayerActivity)) "ON, after ${Config.effectiveComeBackSeconds(this@PlayerActivity)} s" else "OFF"}" +
+                if (PlayerHub.remoteKeepOnTop != null || PlayerHub.remoteComeBackSeconds != null) " (set from CMS)" else "")
             if (AppLog.lastError.isNotBlank()) appendLine("Last error: ${AppLog.lastError}")
             appendLine()
             append(AppLog.tail(12))
@@ -364,10 +366,13 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     @Suppress("DEPRECATION")
     private fun showMore() {
         val keep = Config.keepOnTop(this)
+        val cmsKeep = PlayerHub.remoteKeepOnTop
+        val cmsDelay = PlayerHub.remoteComeBackSeconds
         val items = arrayOf(
             "Re-pair this TV (shows a new code)",
             "Change CMS address",
-            "Keep player on top: ${if (keep) "ON" else "OFF"}",
+            "Keep player on top: ${if (cmsKeep != null) "${if (cmsKeep) "ON" else "OFF"} (set from CMS)" else if (keep) "ON" else "OFF"}",
+            "Come back after: ${cmsDelay?.let { "$it s (set from CMS)" } ?: "${Config.comeBackSeconds(this)} s"}",
             "Allow 'Display over other apps'",
             "Open Android settings (player pauses 10 min)",
         )
@@ -377,12 +382,38 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 when (which) {
                     0 -> confirmRepair()
                     1 -> editBaseUrl()
-                    2 -> Config.setKeepOnTop(this, !keep)
-                    3 -> openOverlaySettings()
-                    4 -> openAndroidSettings()
+                    2 -> if (cmsKeep != null) cmsManaged() else Config.setKeepOnTop(this, !keep)
+                    3 -> if (cmsDelay != null) cmsManaged() else chooseComeBackDelay()
+                    4 -> openOverlaySettings()
+                    5 -> openAndroidSettings()
                 }
             }
             .setNegativeButton("Back", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun chooseComeBackDelay() {
+        val options = Config.COME_BACK_OPTIONS
+        val labels = options.map { if (it < 60) "$it seconds" else "${it / 60} minute${if (it >= 120) "s" else ""}" }.toTypedArray()
+        val current = options.indexOf(Config.comeBackSeconds(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Come back after")
+            .setSingleChoiceItems(labels, current) { d, which ->
+                Config.setComeBackSeconds(this, options[which])
+                AppLog.i("Come-back delay set on the TV: ${options[which]} s")
+                d.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun cmsManaged() {
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Managed from the CMS")
+            .setMessage("This setting is controlled from the SpaceQ dashboard (Devices → this screen → Player behaviour). Change it there, or set it back to \"Use the TV's setting\".")
+            .setPositiveButton("OK", null)
             .show()
     }
 

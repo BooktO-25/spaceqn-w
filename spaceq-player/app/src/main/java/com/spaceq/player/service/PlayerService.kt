@@ -1,13 +1,16 @@
 package com.spaceq.player.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -15,6 +18,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import com.spaceq.player.App
 import com.spaceq.player.R
 import com.spaceq.player.core.AppLog
@@ -25,15 +31,20 @@ import com.spaceq.player.playback.PlayerActivity
 
 /**
  * Keeps the process alive (foreground service) and watches the screen:
- *  - brings the player back if another app takes over (unless turned off),
+ *  - brings the player back if another app takes over, after the configured delay
+ *    (TV setting or CMS setting; the CMS wins), retrying until it's back,
  *  - restarts the whole app if playback stops advancing for 2 minutes.
+ *
+ * Coming back from the background is restricted on Android 10+. With "Display over
+ * other apps" allowed, the service keeps a 1×1 invisible overlay window; an app with a
+ * visible window may start activities, which makes the relaunch reliable on strict TVs.
  */
 class PlayerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val watchdog = object : Runnable {
         override fun run() {
             try { check() } catch (t: Throwable) { AppLog.e("Watchdog error", t) }
-            handler.postDelayed(this, 10_000)
+            handler.postDelayed(this, CHECK_EVERY_MS)
         }
     }
 
@@ -52,6 +63,7 @@ class PlayerService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        removeAnchor()
         super.onDestroy()
     }
 
@@ -61,15 +73,30 @@ class PlayerService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
+    private var lastLaunchAttempt = 0L
+    private var loggedAbsence = -1L
+    private var anchor: View? = null
+
     private fun check() {
         val now = SystemClock.elapsedRealtime()
         val watchdogSuspended = now < PlayerHub.watchdogSuspendedUntil
+        val keepOnTop = Config.effectiveKeepOnTop(this)
+        // The anchor window helps relaunching; drop it while someone is using Android settings.
+        if (keepOnTop && !watchdogSuspended) ensureAnchor() else removeAnchor()
+
         // The owner switched the TV to standby: don't fight it, and don't wake it up.
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (!pm.isInteractive) return
 
-        if (!PlayerHub.activityResumed && !watchdogSuspended && Config.keepOnTop(this) &&
-            now - PlayerHub.lastActivityPauseAt > 8_000) {
+        val delayMs = Config.effectiveComeBackSeconds(this) * 1000L
+        if (!PlayerHub.activityResumed && !watchdogSuspended && keepOnTop &&
+            now - PlayerHub.lastActivityPauseAt >= delayMs &&
+            now - lastLaunchAttempt >= RETRY_EVERY_MS) {
+            lastLaunchAttempt = now
+            if (loggedAbsence != PlayerHub.lastActivityPauseAt) {
+                loggedAbsence = PlayerHub.lastActivityPauseAt
+                AppLog.i("Player left the screen, bringing it back (every ${RETRY_EVERY_MS / 1000}s until it is)")
+            }
             launchPlayer(this)
         }
 
@@ -79,6 +106,32 @@ class PlayerService : Service() {
             App.scheduleRestart(this, 1_500)
             android.os.Process.killProcess(android.os.Process.myPid())
         }
+    }
+
+    /** 1×1 transparent, untouchable overlay window (needs "Display over other apps"). */
+    private fun ensureAnchor() {
+        if (anchor != null) return
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return
+        try {
+            val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            val lp = WindowManager.LayoutParams(1, 1, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START }
+            val v = View(this)
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(v, lp)
+            anchor = v
+            AppLog.i("Overlay anchor active (reliable come-back)")
+        } catch (t: Throwable) {
+            AppLog.w("Overlay anchor unavailable: ${t.message}")
+        }
+    }
+
+    private fun removeAnchor() {
+        val v = anchor ?: return
+        anchor = null
+        try { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Throwable) {}
     }
 
     private fun goForeground() {
@@ -107,6 +160,8 @@ class PlayerService : Service() {
     companion object {
         private const val CHANNEL = "player"
         private const val NOTIFICATION_ID = 7
+        private const val CHECK_EVERY_MS = 3_000L
+        private const val RETRY_EVERY_MS = 5_000L
         @Volatile private var lastOverlayWarnAt = 0L
 
         fun start(c: Context) {
@@ -125,11 +180,27 @@ class PlayerService : Service() {
                 lastOverlayWarnAt = SystemClock.elapsedRealtime()
                 AppLog.w("Can't bring the player to front: 'Display over other apps' is not allowed")
             }
+            val intent = Intent(c, PlayerActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // 1) Direct start (works on Android <= 9, and on 10+ with the overlay permission/anchor).
             try {
-                c.startActivity(Intent(c, PlayerActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                c.startActivity(intent)
             } catch (t: Throwable) {
-                AppLog.w("Launching player failed", t)
+                AppLog.w("Direct relaunch failed: ${t.message}")
+            }
+            // 2) Also via a PendingIntent that explicitly allows a background start (Android 14+ rule).
+            try {
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+                val pi = PendingIntent.getActivity(c, 43, intent, flags)
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    pi.send(c, 0, null, null, null, null, opts.toBundle())
+                } else {
+                    pi.send()
+                }
+            } catch (t: Throwable) {
+                AppLog.w("PendingIntent relaunch failed: ${t.message}")
             }
         }
     }

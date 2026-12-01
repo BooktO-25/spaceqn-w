@@ -12,6 +12,9 @@ data class Manifest(
     val deviceName: String,
     val rotation: Int,
     val syncCommandId: String,
+    /** CMS overrides for the come-back watchdog; null = not set in the CMS. */
+    val keepOnTop: Boolean?,
+    val comeBackSeconds: Int?,
     val defaultPlaylistId: String?,
     val assignedPlaylistIds: List<String>,
     val broadcast: Broadcast?,
@@ -34,6 +37,8 @@ data class Manifest(
                 deviceName = dev.optString("name"),
                 rotation = dev.optInt("rotation", 0).let { if (it in setOf(0, 90, 180, 270)) it else 0 },
                 syncCommandId = dev.optString("syncCommandId"),
+                keepOnTop = if (dev.has("keepOnTop") && !dev.isNull("keepOnTop")) dev.optBoolean("keepOnTop") else null,
+                comeBackSeconds = if (dev.has("comeBackSeconds") && !dev.isNull("comeBackSeconds")) dev.optInt("comeBackSeconds").coerceIn(5, 3600) else null,
                 defaultPlaylistId = o.optStringOrNull("defaultPlaylistId"),
                 assignedPlaylistIds = o.optJSONArray("assignedPlaylistIds").strings(),
                 broadcast = o.optJSONObject("broadcast")?.let {

@@ -66,7 +66,13 @@ class SyncEngine(
     private val wakeReport = Channel<Unit>(Channel.CONFLATED)
     private val wakeManifest = Channel<Unit>(Channel.CONFLATED)
 
+    private fun applyRemoteSettings(m: Manifest?) {
+        PlayerHub.remoteKeepOnTop = m?.keepOnTop
+        PlayerHub.remoteComeBackSeconds = m?.comeBackSeconds
+    }
+
     fun start() {
+        applyRemoteSettings(pending ?: active)
         val cred = creds.load()
         val a = active
         when {
@@ -161,6 +167,7 @@ class SyncEngine(
         val m = try { Manifest.parse(body.toString()) } catch (t: Throwable) {
             AppLog.e("Manifest could not be parsed", t); return 60
         }
+        applyRemoteSettings(m) // behaviour settings apply immediately, content waits for downloads
         if (m.version.isNotBlank() && m.version == active?.version) {
             pending = null; store.clearPending()
         } else if (m.version != pending?.version) {
@@ -198,6 +205,7 @@ class SyncEngine(
         active = null
         pending = null
         revokeCount = 0
+        applyRemoteSettings(null)
         media.cleanup(emptySet(), null) // that business's media must not stay on the TV
     }
 
@@ -351,6 +359,9 @@ class SyncEngine(
             .put("offline", !isOnline())
             .put("lastError", AppLog.lastError)
             .put("clockSkewMs", TrustedClock.skewMs())
+            .put("overlayAllowed", android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(context))
+            .put("keepOnTop", Config.effectiveKeepOnTop(context))
+            .put("comeBackSeconds", Config.effectiveComeBackSeconds(context))
             .put("cacheBytes", media.usedBytes())
             .put("limitBytes", media.limitBytes())
             .put("freeBytes", media.freeBytes())

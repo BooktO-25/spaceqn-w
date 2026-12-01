@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, HardDrive, Wifi, WifiOff, Activity, RefreshCw } from 'lucide-react';
 import { Device } from '../types';
 import { effectiveStatus, formatLastSeen } from '../lib/deviceStatus';
+import { PlayerBehaviourCard } from './PlayerBehaviourCard';
 
 const mb = (b: number) => (b / (1024 * 1024)).toFixed(b >= 10 * 1024 * 1024 ? 0 : 1);
 const gb = (b: number) => (b / (1024 * 1024 * 1024)).toFixed(1);
@@ -79,6 +80,7 @@ export const DeviceMediaPanel: React.FC<{ device: Device; onClose: () => void }>
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X className="w-4 h-4" /></button>
         </div>
+        {device.playerType === 'native' && <PlayerBehaviourCard device={device} />}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3">

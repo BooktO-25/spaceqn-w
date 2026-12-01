@@ -178,6 +178,16 @@ export interface Device {
   mediaEvents?: { ty: string; id: string; t: string; m: string; at: number }[];
   /** Per-asset play counts: date (India, YYYY-MM-DD) -> contentId -> {t title, p plays, s seconds}. */
   playStats?: Record<string, Record<string, { t?: string; p?: number; s?: number }>>;
+  /** 'native' = SpaceQ Player Android app (absent = web /tv kiosk). */
+  playerType?: string;
+  /** Native player "come back" watchdog, set in the CMS. Absent = use the TV's own setting. */
+  playerKeepOnTop?: boolean;
+  playerComeBackSeconds?: number;
+  /** Health reported by the native player every minute. */
+  playerStatus?: {
+    updatedAt?: string; appVersion?: string; nowPlaying?: string; offline?: boolean; lastError?: string;
+    overlayAllowed?: boolean; keepOnTop?: boolean; comeBackSeconds?: number;
+  };
 }
 
 export interface ContentItem {
