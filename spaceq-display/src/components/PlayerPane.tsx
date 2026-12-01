@@ -23,6 +23,24 @@ interface PlayerPaneProps {
   onAssetPlay?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
 }
 
+// 1x1 black pixel: stops the browser/WebView drawing its own white play-icon placeholder.
+const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+// Signage video must never sit paused or stalled: retry play, and reload after errors/stalls.
+function keepVideoPlaying(v: HTMLVideoElement | null) {
+  if (!v || (v as any).__keep) return;
+  (v as any).__keep = true;
+  const play = () => { v.play().catch(() => {}); };
+  let stallTimer: number | undefined;
+  const reload = () => { try { v.load(); } catch {} play(); };
+  v.addEventListener('loadeddata', play);
+  v.addEventListener('canplay', play);
+  v.addEventListener('pause', () => { if (!v.ended) setTimeout(play, 300); });
+  v.addEventListener('error', () => { window.setTimeout(reload, 3000); });
+  v.addEventListener('stalled', () => { window.clearTimeout(stallTimer); stallTimer = window.setTimeout(reload, 8000); });
+  v.addEventListener('playing', () => window.clearTimeout(stallTimer));
+}
+
 export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart, onAssetPlay }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playbackOrder, setPlaybackOrder] = useState<number[]>([]);
@@ -281,8 +299,14 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
               loop
               playsInline
               preload="auto"
+              controls={false}
+              disablePictureInPicture
+              controlsList="nofullscreen nodownload noremoteplayback"
+              tabIndex={-1}
+              poster={BLANK_POSTER}
               className="w-full h-full"
-              style={mediaFrameStyle}
+              style={{ ...mediaFrameStyle, backgroundColor: '#000' }}
+              ref={keepVideoPlaying}
             />
           )}
 
