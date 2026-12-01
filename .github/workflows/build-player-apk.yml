@@ -46,7 +46,8 @@ jobs:
         run: |
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then URL=https://spaceqn-w.vercel.app; else URL=https://spaceqn-w-git-uat-spaceq1.vercel.app; fi
           echo "CMS address baked into this APK: $URL"
-          gradle assembleRelease --no-daemon -PcmsBaseUrl=$URL
+          gradle assembleRelease --no-daemon -PcmsBaseUrl=$URL \
+            -PversionCode=$((100 + ${{ github.run_number }})) -PversionName=1.2.${{ github.run_number }}
       - name: Check the signature
         run: |
           APK=app/build/outputs/apk/release/app-release.apk
@@ -54,7 +55,15 @@ jobs:
       - name: Name the APK
         run: |
           ENV=$([ "${{ github.ref }}" = "refs/heads/main" ] && echo prod || echo uat)
-          cp app/build/outputs/apk/release/app-release.apk ../spaceq-player-$ENV-v${{ github.run_number }}.apk
+          APK=spaceq-player-$ENV-v${{ github.run_number }}.apk
+          cp app/build/outputs/apk/release/app-release.apk ../$APK
+          # Update descriptor read by /api/player/update (TVs only install newer, hash-verified builds).
+          SHA=$(sha256sum ../$APK | cut -d' ' -f1)
+          SIZE=$(stat -c%s ../$APK)
+          URL="https://github.com/${{ github.repository }}/releases/download/player-$ENV-v${{ github.run_number }}/$APK"
+          printf '{"versionCode":%d,"versionName":"1.2.%s","sha256":"%s","size":%d,"url":"%s"}\n' \
+            $((100 + ${{ github.run_number }})) "${{ github.run_number }}" "$SHA" "$SIZE" "$URL" > ../latest.json
+          cat ../latest.json
       - uses: actions/upload-artifact@v5
         with:
           name: spaceq-player-apk
@@ -66,7 +75,7 @@ jobs:
         working-directory: .
         run: |
           ENV=$([ "${{ github.ref }}" = "refs/heads/main" ] && echo prod || echo uat)
-          gh release create "player-$ENV-v${{ github.run_number }}" spaceq-player-$ENV-v${{ github.run_number }}.apk \
+          gh release create "player-$ENV-v${{ github.run_number }}" spaceq-player-$ENV-v${{ github.run_number }}.apk latest.json \
             --title "SpaceQ Player ($ENV) build ${{ github.run_number }}" \
             --notes "Commit ${{ github.sha }}" \
             --target "${{ github.sha }}"

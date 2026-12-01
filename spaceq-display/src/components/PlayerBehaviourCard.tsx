@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { doc, updateDoc, deleteField } from 'firebase/firestore';
-import { RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Download, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { Device } from '../types';
 
@@ -74,6 +74,44 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
             {DELAYS.map(s => <option key={s} value={s}>{label(s)}</option>)}
           </select>
         </label>
+      </div>
+
+      <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Download className="w-4 h-4 text-indigo-500" />
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">App updates</span>
+            <span className="text-[11px] text-slate-500">
+              v{device.playerStatus?.appVersion || '?'}{device.playerStatus?.updateState ? ` · ${device.playerStatus.updateState}` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              disabled={saving}
+              value={device.playerAutoUpdate === false ? 'off' : 'on'}
+              onChange={e => save({ playerAutoUpdate: e.target.value === 'on' }, e.target.value === 'on' ? 'Auto-update turned on.' : 'Auto-update turned off.')}
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-1.5 text-xs"
+            >
+              <option value="on">Auto-update on</option>
+              <option value="off">Auto-update off</option>
+            </select>
+            <button
+              disabled={saving}
+              onClick={() => save({ playerUpdateCommandId: String(Date.now()) }, 'Install prompt requested: someone at the TV needs to press Install.')}
+              className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5"
+            >
+              Install update now
+            </button>
+          </div>
+        </div>
+        {device.playerStatus?.installAllowed === false && (
+          <p className="mt-2 text-xs text-amber-600">
+            On the TV, allow "Install unknown apps" for SpaceQ Player (MENU key → More) so updates can install.
+          </p>
+        )}
+        <p className="mt-1 text-[11px] text-slate-500">
+          New builds download in the background; the TV then shows Android's "Install?" prompt for 3 minutes (again every 6 h until installed).
+        </p>
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-3">

@@ -133,6 +133,9 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         keepOnTop: typeof d.playerKeepOnTop === 'boolean' ? d.playerKeepOnTop : null,
         comeBackSeconds: Number.isFinite(Number(d.playerComeBackSeconds)) && Number(d.playerComeBackSeconds) > 0
           ? Math.min(3600, Math.max(5, Math.round(Number(d.playerComeBackSeconds)))) : null,
+        // App updates: on by default; "Install update now" from the CMS changes this id.
+        autoUpdate: d.playerAutoUpdate !== false,
+        updateCommandId: typeof d.playerUpdateCommandId === 'string' ? d.playerUpdateCommandId : '',
       },
       defaultPlaylistId: defaultId || null,
       assignedPlaylistIds: assigned,

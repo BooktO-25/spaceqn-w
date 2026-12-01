@@ -98,6 +98,9 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       overlayAllowed: bv(st.overlayAllowed === true),
       keepOnTop: bv(st.keepOnTop !== false),
       comeBackSeconds: iv(num(st.comeBackSeconds, 3600)),
+      versionCode: iv(num(st.versionCode, 1e9)),
+      updateState: sv(str(st.updateState, 160)),
+      installAllowed: bv(st.installAllowed === true),
     }));
     set('storageCachedMb', iv(Math.round(usedBytes / (1024 * 1024))));
 

@@ -61,6 +61,11 @@ class CmsApi(private val context: Context) {
         return execute(req, revokable = true)
     }
 
+    fun update(cred: Credential): ApiResult {
+        val req = Request.Builder().url(url("/api/player/update")).get().auth(cred).build()
+        return execute(req, revokable = false) // identity decisions are left to the manifest call
+    }
+
     fun report(cred: Credential, body: JSONObject): ApiResult {
         val req = Request.Builder().url(url("/api/player/report"))
             .post(body.toString().toRequestBody(json))
