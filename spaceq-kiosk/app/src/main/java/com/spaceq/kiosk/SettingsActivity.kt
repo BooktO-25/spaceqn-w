@@ -178,6 +178,20 @@ class SettingsActivity : Activity() {
         }
         col.addView(keepBox)
 
+        val setupBox = CheckBox(this).apply {
+            text = "Setup mode: pause keep-on-top for 15 minutes (resumes by itself)"
+            isChecked = Prefs.setupActive(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on ->
+                Prefs.setSetupMinutes(this@SettingsActivity, if (on) 15 else 0)
+                Toast.makeText(
+                    this@SettingsActivity,
+                    if (on) "Setup mode ON for 15 min" else "Setup mode OFF - kiosk will take over again",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        col.addView(setupBox)
+
         overlayStatus = TextView(this).apply { textSize = 13f }
         col.addView(overlayStatus)
 

@@ -17,6 +17,13 @@ object Prefs {
     /** Relaunch the player if anyone switches to another app. Default ON. */
     fun keepOnTop(c: Context): Boolean = sp(c).getBoolean("keep_on_top", true)
 
+    /** Setup mode: keep-on-top is paused until this time (epoch ms), then resumes by itself. */
+    fun setupUntil(c: Context): Long = sp(c).getLong("setup_until", 0L)
+    fun setupActive(c: Context): Boolean = System.currentTimeMillis() < setupUntil(c)
+    fun setSetupMinutes(c: Context, minutes: Int) {
+        sp(c).edit().putLong("setup_until", if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L).apply()
+    }
+
     /** Max disk space for offline media, in MB. Default 1 GB. */
     fun cacheLimitMb(c: Context): Int = sp(c).getInt("cache_limit_mb", 1024)
 

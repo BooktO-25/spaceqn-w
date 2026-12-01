@@ -49,6 +49,7 @@ class WatchdogService : Service() {
             return
         }
         if (Prefs.url(this).isBlank()) return
+        if (Prefs.setupActive(this)) return // Setup mode: let the installer use other apps
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         if (!pm.isInteractive) return
         if (Foreground.visible) return
