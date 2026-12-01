@@ -446,6 +446,11 @@ export const KioskDisplay: React.FC = () => {
   // --- Render states ---
 
   if (!deviceId || device === undefined) {
+    // A screen that has played before never shows a status message: plain black until it
+    // restores its saved playlist (instant) or reconnects.
+    let hasSavedCycle = false;
+    try { hasSavedCycle = !!localStorage.getItem(OFFLINE_SNAPSHOT_KEY); } catch {}
+    if (hasSavedCycle) return <div className="fixed inset-0 bg-black" />;
     return (
       <div className="fixed inset-0 bg-black text-white flex flex-col items-center justify-center gap-4">
         <Tv className="w-10 h-10 text-slate-500 animate-pulse" />

@@ -216,9 +216,7 @@ class MainActivity : Activity() {
     private fun onLoadFailed() {
         webView.loadDataWithBaseURL(
             null,
-            "<html><body style='margin:0;height:100vh;display:flex;align-items:center;" +
-                "justify-content:center;background:#000;color:#777;" +
-                "font-family:sans-serif'>Connecting...</body></html>",
+            "<html><body style='margin:0;background:#000'></body></html>",
             "text/html", "utf-8", null
         )
         handler.removeCallbacks(retryRunnable)
