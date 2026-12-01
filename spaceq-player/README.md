@@ -5,9 +5,19 @@ itself, pairs with a code, downloads its content, plays it on schedule (online o
 offline), counts every play and reports to the CMS. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Get the APK
-Push to `uat` or `main`: GitHub Actions runs the unit tests, builds the APK and
-publishes it under **Releases → player-vN**. Builds from `main` point at
-`https://spaceqn-w.vercel.app`; every other branch points at the UAT deployment.
+Push to `uat` or `main`: GitHub Actions runs the unit tests, builds a signed release APK
+and publishes it under **Releases → `player-uat-vN`** or **`player-prod-vN`**. Builds from
+`main` point at `https://spaceqn-w.vercel.app`; every other branch points at the UAT deployment.
+
+### Signing key (required before installing on screens)
+Every build must be signed with the same permanent key, or Android refuses to update an
+installed player without uninstalling it (which wipes its pairing). The key is kept out of
+this public repo, in two GitHub secrets (Settings → Secrets and variables → Actions):
+- `PLAYER_KEYSTORE_B64`: the base64 of `spaceq-player-release.p12`
+- `PLAYER_KEYSTORE_PASSWORD`: its password (key alias `spaceq`)
+
+Keep an offline backup of the .p12 and password: if they're lost, every TV needs a
+reinstall and re-pair. Without the secrets the build warns and uses a throwaway key.
 The address can also be changed on the TV (status screen → More → Change CMS address).
 
 ## CMS requirements (once per environment)

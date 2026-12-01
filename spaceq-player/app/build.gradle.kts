@@ -8,6 +8,12 @@ plugins {
 val cmsBaseUrl = (project.findProperty("cmsBaseUrl") as String?) ?: "https://spaceqn-w.vercel.app"
 val playerKey = (project.findProperty("playerKey") as String?) ?: (System.getenv("PLAYER_REGISTRATION_KEY") ?: "")
 
+// Permanent release key. Android only installs an update over an existing install when it is
+// signed with the SAME key, so every build must use this one (otherwise updates need an
+// uninstall, which wipes the TV's pairing). Supplied by CI from GitHub secrets; never committed.
+val keystoreFile = System.getenv("PLAYER_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+val keystorePassword = System.getenv("PLAYER_KEYSTORE_PASSWORD") ?: ""
+
 android {
     namespace = "com.spaceq.player"
     compileSdk = 34
@@ -26,9 +32,23 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("permanent") {
+                storeFile = keystoreFile
+                storeType = "PKCS12"
+                storePassword = keystorePassword
+                keyAlias = "spaceq"
+                keyPassword = keystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Without the permanent key (local builds, forks) fall back to the debug key.
+            signingConfig = signingConfigs.findByName("permanent") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
