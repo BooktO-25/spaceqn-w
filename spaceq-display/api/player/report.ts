@@ -17,7 +17,8 @@ const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const BATCH_RE = /^[A-Za-z0-9-]{8,64}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_PLAYS = 500;
-const ITEM_STATES = new Set(['READY', 'DOWNLOADING', 'PENDING', 'FAILED', 'ONLINE_ONLY']);
+// Player asset states -> the status words the CMS Device Media panel understands.
+const ITEM_STATUS: Record<string, string> = { READY: 'AVAILABLE', DOWNLOADING: 'DOWNLOADING', PENDING: 'PENDING', FAILED: 'FAILED' };
 const NETS = new Set(['wifi', 'ethernet', 'cellular', 'other', 'none']);
 
 const num = (v: unknown, max: number) => {
@@ -98,15 +99,22 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     set('storageCachedMb', iv(Math.round(usedBytes / (1024 * 1024))));
 
     // Same shape as the web kiosk's mediaSync so the existing CMS media panel shows native players too.
-    const items = (Array.isArray(st.items) ? st.items.slice(0, 200) : []).map((x: any) => mv({
-      id: sv(str(x?.id, 128)),
-      t: sv(str(x?.t, 120)),
-      ty: sv(str(x?.ty, 6)),
-      s: iv(num(x?.s, 1e12)),
-      st: sv(ITEM_STATES.has(x?.st) ? x.st : 'PENDING'),
-      err: sv(str(x?.err, 120)),
-      a: bv(true),
-    }));
+    // Only stored files are listed (pages and websites aren't kept on the TV).
+    const items = (Array.isArray(st.items) ? st.items.slice(0, 200) : [])
+      .filter((x: any) => x?.st !== 'ONLINE_ONLY')
+      .map((x: any) => {
+        const status = ITEM_STATUS[x?.st] || 'PENDING';
+        return mv({
+          id: sv(str(x?.id, 128)),
+          t: sv(str(x?.t, 120)),
+          ty: sv(str(x?.ty, 6)),
+          s: iv(num(x?.s, 1e12)),
+          st: sv(status),
+          err: sv(str(x?.err, 120)),
+          vt: iv(status === 'AVAILABLE' ? nowMs : 0), // "Verified": the TV re-checked it in this report
+          a: bv(true),
+        });
+      });
     set('mediaSync', mv({
       updatedAt: sv(nowIso),
       usedBytes: iv(usedBytes),
