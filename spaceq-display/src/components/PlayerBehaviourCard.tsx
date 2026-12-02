@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { doc, updateDoc, deleteField } from 'firebase/firestore';
-import { Download, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Download, Power, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { Device } from '../types';
 
@@ -74,6 +74,36 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
             {DELAYS.map(s => <option key={s} value={s}>{label(s)}</option>)}
           </select>
         </label>
+      </div>
+
+      <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Power className="w-4 h-4 text-indigo-500" />
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">Screen power</span>
+            <span className="text-[11px] text-slate-500">
+              {device.playerStatus?.screenOn === undefined ? '' : device.playerStatus.screenOn ? 'Screen is on' : 'Screen is off (standby)'}
+              {device.playerPowerCommand && (device.playerPowerAck?.id === device.playerPowerCommand.id
+                ? ` · last command done (${device.playerPowerCommand.action === 'WAKE' ? 'on' : 'off'})`
+                : ` · sending "${device.playerPowerCommand.action === 'WAKE' ? 'turn on' : 'turn off'}"…`)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button disabled={saving}
+              onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'WAKE', at: new Date().toISOString() } }, 'Turn on sent: the TV wakes within about a minute if it is in network standby.')}
+              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5">Turn screen on</button>
+            <button disabled={saving || device.playerStatus?.adminAllowed === false}
+              title={device.playerStatus?.adminAllowed === false ? "Allow 'Screen off from CMS' on the TV first (MENU → More)" : ''}
+              onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'SLEEP', at: new Date().toISOString() } }, 'Turn off sent: the screen goes to standby within about a minute.')}
+              className="rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-white text-xs font-semibold px-3 py-1.5">Turn screen off</button>
+          </div>
+        </div>
+        {device.playerStatus?.adminAllowed === false && (
+          <p className="mt-2 text-xs text-amber-600">To turn the screen off remotely, on the TV allow "Screen off from CMS" (MENU key → More).</p>
+        )}
+        <p className="mt-1 text-[11px] text-slate-500">
+          "Turn on" works while the TV is in standby with network standby enabled and the player still running. It can't power on a TV with no electricity.
+        </p>
       </div>
 
       <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">

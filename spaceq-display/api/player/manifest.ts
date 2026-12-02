@@ -136,6 +136,9 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         // App updates: on by default; "Install update now" from the CMS changes this id.
         autoUpdate: d.playerAutoUpdate !== false,
         updateCommandId: typeof d.playerUpdateCommandId === 'string' ? d.playerUpdateCommandId : '',
+        // "Turn screen on/off" from the CMS: { id, action: 'WAKE' | 'SLEEP' }.
+        powerCommandId: typeof d.playerPowerCommand?.id === 'string' ? d.playerPowerCommand.id : '',
+        powerAction: d.playerPowerCommand?.action === 'SLEEP' ? 'SLEEP' : d.playerPowerCommand?.action === 'WAKE' ? 'WAKE' : '',
       },
       defaultPlaylistId: defaultId || null,
       assignedPlaylistIds: assigned,

@@ -22,6 +22,7 @@ import com.spaceq.player.report.PlayLog
 import com.spaceq.player.schedule.ScheduleResolver
 import com.spaceq.player.store.ManifestStore
 import com.spaceq.player.update.Updater
+import com.spaceq.player.service.PowerControl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -202,6 +203,7 @@ class SyncEngine(
             AppLog.i("New content from CMS (version ${m.version.take(8)}, ${m.contents.size} item(s))")
         }
         store.etag = r.etag
+        handlePowerCommand(m)
         // "Install update now" from the CMS: the updater ignores ids it has already handled.
         if (m.updateCommandId.isNotBlank()) wakeUpdate.trySend(Unit)
         if (m.syncCommandId.isNotBlank() && m.syncCommandId != ackPrefs.getString("acked", "")) {
@@ -211,6 +213,22 @@ class SyncEngine(
         tryActivate()
         wakeDownloads.trySend(Unit)
         return m.pollSeconds
+    }
+
+    @Volatile private var pendingPowerAck: String? = null
+
+    /** Runs a CMS "Turn screen on/off" exactly once (the id is remembered across restarts). */
+    private fun handlePowerCommand(m: Manifest) {
+        val id = m.powerCommandId
+        if (id.isBlank() || id == ackPrefs.getString("power_done", "")) return
+        ackPrefs.edit().putString("power_done", id).apply()
+        val ok = android.os.Handler(android.os.Looper.getMainLooper()).post {
+            when (m.powerAction) {
+                "WAKE" -> PowerControl.wake(context)
+                "SLEEP" -> PowerControl.sleep(context)
+            }
+        }
+        if (ok) { pendingPowerAck = id; wakeReport.trySend(Unit) }
     }
 
     private suspend fun onRevoked(reason: String) {
@@ -351,6 +369,8 @@ class SyncEngine(
             }
             if (batch != null) body.put("batchId", batch.batchId).put("plays", batch.plays)
             if (ack != null) body.put("syncAck", ack)
+            val powerAck = pendingPowerAck
+            if (powerAck != null) body.put("powerAck", powerAck)
             when (val r = api.report(cred, body)) {
                 is ApiResult.Ok -> {
                     lastReportOkAt = System.currentTimeMillis()
@@ -358,6 +378,7 @@ class SyncEngine(
                     if (batch != null) playLog.confirm(batch.batchId)
                     if (cloudFiles > 0 || cloudBytes > 0) media.cloudReported(cloudFiles, cloudBytes)
                     if (ack != null) { ackPrefs.edit().putString("acked", ack).apply(); if (pendingAck == ack) pendingAck = null }
+                    if (powerAck != null && pendingPowerAck == powerAck) pendingPowerAck = null
                     if (batch == null || batch.plays.length() < PlayLog.BATCH_SIZE) return
                 }
                 is ApiResult.Revoked -> { onRevoked(r.reason); return }
@@ -395,6 +416,8 @@ class SyncEngine(
             .put("clockSkewMs", TrustedClock.skewMs())
             .put("overlayAllowed", android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(context))
             .put("keepOnTop", Config.effectiveKeepOnTop(context))
+            .put("screenOn", PowerControl.isScreenOn(context))
+            .put("adminAllowed", PowerControl.adminAllowed(context))
             .put("comeBackSeconds", Config.effectiveComeBackSeconds(context))
             .put("cacheBytes", media.usedBytes())
             .put("limitBytes", media.limitBytes())

@@ -17,6 +17,9 @@ data class Manifest(
     val comeBackSeconds: Int?,
     val autoUpdate: Boolean,
     val updateCommandId: String,
+    /** "Turn screen on/off" from the CMS; each command has a new id. */
+    val powerCommandId: String,
+    val powerAction: String,
     val defaultPlaylistId: String?,
     val assignedPlaylistIds: List<String>,
     val broadcast: Broadcast?,
@@ -43,6 +46,8 @@ data class Manifest(
                 comeBackSeconds = if (dev.has("comeBackSeconds") && !dev.isNull("comeBackSeconds")) dev.optInt("comeBackSeconds").coerceIn(5, 3600) else null,
                 autoUpdate = dev.optBoolean("autoUpdate", true),
                 updateCommandId = dev.optString("updateCommandId"),
+                powerCommandId = dev.optString("powerCommandId"),
+                powerAction = dev.optString("powerAction"),
                 defaultPlaylistId = o.optStringOrNull("defaultPlaylistId"),
                 assignedPlaylistIds = o.optJSONArray("assignedPlaylistIds").strings(),
                 broadcast = o.optJSONObject("broadcast")?.let {

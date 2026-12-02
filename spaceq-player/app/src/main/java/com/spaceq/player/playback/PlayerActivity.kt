@@ -71,6 +71,26 @@ class PlayerActivity : Activity(), Stage.Callbacks {
 
     private val advance = Runnable { playNext() }
 
+    companion object { const val EXTRA_WAKE = "spaceq_wake" }
+
+    /** Woken by "Turn screen on" from the CMS: make sure this window switches the panel on. */
+    @Suppress("DEPRECATION")
+    private fun applyWake(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_WAKE, false) != true) return
+        if (Build.VERSION.SDK_INT >= 27) { setTurnScreenOn(true); setShowWhenLocked(true) }
+        else window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        // Only for this wake-up: later launches must never switch on a TV the owner turned off.
+        handler.postDelayed({
+            if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(false)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }, 15_000)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        applyWake(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         @Suppress("DEPRECATION")
@@ -92,6 +112,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         setContentView(root)
 
         stage = Stage(this, content, { Config.baseUrl(this) }, this)
+        applyWake(intent)
         PlayerService.start(this)
 
         scope.launch { PlayerHub.mode.collect { onMode(it) } }
@@ -379,6 +400,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             "Open Android settings (player pauses 10 min)",
             "Install app update now${sync.updater.readyVersionName().let { if (it.isNotBlank()) " ($it)" else "" }}",
             "Allow 'Install unknown apps' (needed for updates): ${if (sync.updater.installAllowed()) "allowed" else "NOT allowed"}",
+            "Allow 'Screen off from CMS': ${if (com.spaceq.player.service.PowerControl.adminAllowed(this)) "allowed" else "NOT allowed"}",
         )
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle("Player settings")
@@ -392,6 +414,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                     5 -> openAndroidSettings()
                     6 -> { PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 3 * 60_000; sync.installUpdateNow() }
                     7 -> sync.updater.openInstallPermissionSettings()
+                    8 -> com.spaceq.player.service.PowerControl.requestAdmin(this)
                 }
             }
             .setNegativeButton("Back", null)

@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -48,9 +49,13 @@ class PlayerService : Service() {
         }
     }
 
+    private var cpuLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
     override fun onCreate() {
         super.onCreate()
         goForeground()
+        holdStandbyLocks()
         handler.postDelayed(watchdog, 15_000)
     }
 
@@ -64,6 +69,8 @@ class PlayerService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         removeAnchor()
+        try { cpuLock?.release() } catch (_: Throwable) {}
+        try { wifiLock?.release() } catch (_: Throwable) {}
         super.onDestroy()
     }
 
@@ -105,6 +112,23 @@ class PlayerService : Service() {
             AppLog.e("Playback stuck for 2 minutes, restarting the app")
             App.scheduleRestart(this, 1_500)
             android.os.Process.killProcess(android.os.Process.myPid())
+        }
+    }
+
+    /**
+     * While the TV is in standby (screen off), keep the processor and Wi-Fi awake so the
+     * player keeps syncing and can still receive "Turn screen on" from the CMS. The screen
+     * itself stays off; this only works when the TV's network standby keeps Android running.
+     */
+    @Suppress("DEPRECATION")
+    private fun holdStandbyLocks() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "spaceq:standby").apply { setReferenceCounted(false); acquire() }
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "spaceq:standby").apply { setReferenceCounted(false); acquire() }
+        } catch (t: Throwable) {
+            AppLog.w("Standby locks unavailable: ${t.message}")
         }
     }
 
