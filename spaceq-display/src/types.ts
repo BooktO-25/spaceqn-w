@@ -217,6 +217,20 @@ export interface ContentItem {
   updatedAt: string;
 }
 
+/** An advertiser whose creatives get a shareable live report (Metrics → Clients). */
+export interface Client {
+  id: string;
+  businessId: string;
+  name: string;
+  contact?: string;
+  contentIds: string[];
+  /** Permanent public link token: /report/<shareToken>. Replace it to revoke an old link. */
+  shareToken: string;
+  shareEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ScheduleRule {
   id: string;
   name: string;

@@ -8,6 +8,7 @@ import {
   ListMusic,
   PlaySquare,
   Cloud,
+  BarChart3,
   ShieldCheck,
   User,
   Users,
@@ -71,6 +72,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const studioItems = [
     { id: 'content', label: 'Media Assets', icon: FolderOpen },
     { id: 'playlists', label: 'Playlists', icon: ListMusic },
+    { id: 'metrics', label: 'Metrics', icon: BarChart3 },
   ];
 
   const systemItems = [

@@ -29,6 +29,7 @@ import { TeamView } from './components/TeamView';
 import { AnnouncementView } from './components/AnnouncementView';
 import { FeatureEditorView } from './components/FeatureEditorView';
 import { CloudinaryUsageView } from './components/CloudinaryUsageView';
+import { MetricsView } from './components/MetricsView';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { ShieldOff } from 'lucide-react';
 import { useOfflineAlerts, notificationsGranted, requestNotificationPermission } from './lib/useOfflineAlerts';
@@ -709,6 +710,17 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
               darkMode={darkMode}
               onLaunch={handleLaunchBroadcast}
               onLand={handleLandBroadcast}
+            />
+          )}
+
+          {activeTab === 'metrics' && (
+            <MetricsView
+              selectedBusiness={selectedBusiness}
+              devices={bizDevices}
+              contents={contents}
+              playlists={playlists}
+              locations={locations}
+              darkMode={darkMode}
             />
           )}
 

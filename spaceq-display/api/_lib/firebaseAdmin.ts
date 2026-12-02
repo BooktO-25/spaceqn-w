@@ -80,6 +80,29 @@ export async function firestoreBatchGet(paths: string[]): Promise<Response> {
   });
 }
 
+/** Simple equality query, e.g. firestoreQueryEq('devices', 'businessId', 'abc'). Returns {id, fields}[] (raw values). */
+export async function firestoreQueryEq(collection: string, field: string, value: string, limit = 500): Promise<Array<{ id: string; fields: Record<string, any> }>> {
+  const account = loadServiceAccount();
+  const root = `projects/${account.project_id}/databases/(default)/documents`;
+  const res = await authenticatedFetch(`https://firestore.googleapis.com/v1/${root}:runQuery`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } },
+        limit,
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`runQuery ${collection} failed (${res.status}).`);
+  const rows = await res.json() as Array<{ document?: { name: string; fields?: Record<string, any> } }>;
+  return rows.filter(r => r.document).map(r => ({
+    id: r.document!.name.slice(r.document!.name.lastIndexOf('/') + 1),
+    fields: r.document!.fields || {},
+  }));
+}
+
 export function getFirebaseProjectId(): string {
   return loadServiceAccount().project_id;
 }
