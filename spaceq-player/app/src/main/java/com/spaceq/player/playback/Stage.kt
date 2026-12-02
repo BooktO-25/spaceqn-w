@@ -64,16 +64,26 @@ class Stage(
         volume = 0f // signage default: silent, like the web player
         playWhenReady = true
     }
-    private val videoView: PlayerView =
-        (LayoutInflater.from(activity).inflate(R.layout.stage_video, container, false) as PlayerView).also {
+    /** Full-resolution video (SurfaceView on the TV's video plane). Default. */
+    private val surfaceVideo: PlayerView =
+        (LayoutInflater.from(activity).inflate(R.layout.stage_video_surface, container, false) as PlayerView).also {
             it.player = player
         }
+    /** TextureView video: only when the picture must be rotated or zoomed (limited to UI resolution). */
+    private val textureVideo: PlayerView =
+        LayoutInflater.from(activity).inflate(R.layout.stage_video, container, false) as PlayerView
+    /** The video view the player is currently drawing into. */
+    private var videoView: PlayerView = surfaceVideo
+
+    /** Screen rotation from the CMS; anything but 0 needs the TextureView. */
+    var stageRotation: Int = 0
     private val imageA = newImageView()
     private val imageB = newImageView()
     private val templateWeb: WebView? = newWebView(template = true)
     private val siteWeb: WebView? = newWebView(template = false)
 
-    private val layers: List<View> = listOfNotNull(videoView, templateWeb, siteWeb, imageA, imageB)
+    private val layers: List<View> = listOfNotNull(surfaceVideo, textureVideo, templateWeb, siteWeb, imageA, imageB)
+    private fun isVideo(v: View?) = v === surfaceVideo || v === textureVideo
 
     private var token = 0
     private var front: View? = null
@@ -86,9 +96,11 @@ class Stage(
 
     init {
         layers.forEach { v ->
-            v.alpha = 0f
+            v.alpha = if (v === surfaceVideo) 1f else 0f
             container.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
+        // The SurfaceView layer always stays at the bottom: other layers cover it while visible,
+        // and fade away to reveal it (a SurfaceView itself can't be faded or rotated).
         player.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 val s = videoSlot ?: return
@@ -100,7 +112,7 @@ class Stage(
 
             override fun onPlaybackStateChanged(state: Int) {
                 val s = videoSlot ?: return
-                if (state == Player.STATE_ENDED && !waitingFirstFrame && front === videoView) callbacks.onEnded(s)
+                if (state == Player.STATE_ENDED && !waitingFirstFrame && isVideo(front)) callbacks.onEnded(s)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -169,6 +181,12 @@ class Stage(
 
     private fun showVideo(slot: Slot, file: File?, t: Int) {
         if (file == null) { callbacks.onFailed(slot, "video not downloaded", false); return }
+        // Full quality unless this item or the whole screen has to be rotated or zoomed.
+        val wanted = if (stageRotation == 0 && slot.item.rotation == 0 && slot.item.zoom == 1f) surfaceVideo else textureVideo
+        if (wanted !== videoView) {
+            PlayerView.switchTargetView(player, videoView, wanted)
+            videoView = wanted
+        }
         videoSlot = slot
         waitingFirstFrame = true
         videoView.resizeMode = if (slot.item.fitContain) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -250,6 +268,16 @@ class Stage(
             callbacks.onShown(slot)
             return
         }
+        if (view === surfaceVideo) {
+            // Reveal the bottom video layer by fading out whatever covers it.
+            val prev = front
+            front = view
+            callbacks.onShown(slot)
+            if (prev == null || isVideo(prev)) { hideOthers(view); return }
+            prev.animate().cancel()
+            prev.animate().alpha(0f).setDuration(FADE_MS).withEndAction { if (front === view) hideOthers(view) }.start()
+            return
+        }
         front = view
         view.animate().cancel()
         view.bringToFront()
@@ -264,10 +292,10 @@ class Stage(
         for (v in layers) {
             if (v === keep) continue
             v.animate().cancel()
-            v.alpha = 0f
+            if (v !== surfaceVideo) v.alpha = 0f
             when (v) {
                 // Don't disturb a video or site that is being prepared as the next item.
-                videoView -> if (!waitingFirstFrame) { player.stop(); player.clearMediaItems(); videoSlot = null }
+                surfaceVideo, textureVideo -> if (!isVideo(keep) && !waitingFirstFrame) { player.stop(); player.clearMediaItems(); videoSlot = null }
                 siteWeb -> if (siteSlot == null) (v as WebView).loadUrl("about:blank")
                 imageA, imageB -> (v as ImageView).setImageDrawable(null)
             }
@@ -331,8 +359,8 @@ class Stage(
         callbacks.onFailed(s, "website error", false)
     }
 
-    fun pause() { if (front === videoView) player.pause() }
-    fun resume() { if (front === videoView || waitingFirstFrame) player.play() }
+    fun pause() { if (isVideo(front)) player.pause() }
+    fun resume() { if (isVideo(front) || waitingFirstFrame) player.play() }
 
     fun release() {
         main.removeCallbacksAndMessages(null)

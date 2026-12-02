@@ -202,6 +202,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Advertisers and their creatives for shareable reports. The public report page
+    // never reads this directly; it goes through api/report/client with the share token.
+    match /clients/{clientId} {
+      allow read: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(resource.data.businessId) || getUserBusinessId() == resource.data.businessId);
+      allow create: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(request.resource.data.businessId) || (canManageContent() && getUserBusinessId() == request.resource.data.businessId));
+      allow update, delete: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(resource.data.businessId) || (canManageContent() && getUserBusinessId() == resource.data.businessId));
+    }
+
     match /contents/{contentId} {
       allow read: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(resource.data.businessId) || getUserBusinessId() == resource.data.businessId);
       allow create: if isSignedIn() && (isSuperAdmin() || isRegionalAdminForBusiness(request.resource.data.businessId) || (canManageContent() && getUserBusinessId() == request.resource.data.businessId));

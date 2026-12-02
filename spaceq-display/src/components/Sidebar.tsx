@@ -7,6 +7,8 @@ import {
   FolderOpen,
   ListMusic,
   PlaySquare,
+  Cloud,
+  BarChart3,
   ShieldCheck,
   User,
   Users,
@@ -70,10 +72,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const studioItems = [
     { id: 'content', label: 'Media Assets', icon: FolderOpen },
     { id: 'playlists', label: 'Playlists', icon: ListMusic },
+    { id: 'metrics', label: 'Metrics', icon: BarChart3 },
   ];
 
   const systemItems = [
     { id: 'player', label: 'Live Edge Player', icon: PlaySquare },
+    ...(userProfile?.role === 'BUSINESS_OWNER' || userProfile?.role === 'SUPER_ADMIN'
+      ? [{ id: 'cloudinary', label: 'Cloudinary Usage', icon: Cloud }]
+      : []),
   ];
 
   return (
