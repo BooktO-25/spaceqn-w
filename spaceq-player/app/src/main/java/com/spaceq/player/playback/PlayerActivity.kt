@@ -466,6 +466,11 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle("CMS address")
             .setView(input)
+            .setNeutralButton("Reset to default") { _, _ ->
+                Config.setBaseUrl(this, "")
+                AppLog.i("CMS address reset to default ${Config.baseUrl(this)}")
+                sync.syncNow()
+            }
             .setPositiveButton("Save") { _, _ ->
                 val url = input.text.toString().trim()
                 if (url.startsWith("https://")) {
