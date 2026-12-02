@@ -113,7 +113,8 @@ object Http {
 
     private fun build(c: Context): OkHttpClient {
         // Plain client (system DNS) used only to reach the secure-DNS servers by IP.
-        val bootstrap = base(c).build()
+        // Short timeouts: on networks that block secure DNS we move on quickly.
+        val bootstrap = base(c).connectTimeout(4, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
         return base(c).dns(SmartDns(c, bootstrap)).build()
     }
 

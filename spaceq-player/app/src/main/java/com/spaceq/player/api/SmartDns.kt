@@ -13,8 +13,10 @@ import java.net.UnknownHostException
  * Name lookup that keeps working on networks with broken or censoring DNS (e.g. ISPs that
  * block *.vercel.app, or Wi-Fi whose DNS server is down):
  *   1. the network's own DNS (normal case),
- *   2. DNS-over-HTTPS to Google, then Cloudflare, reached by IP address so no lookup is needed,
- *   3. the last addresses that worked for this host, kept on disk.
+ *   2. for *.vercel.app (our CMS): Vercel's long-standing edge addresses, built in. Vercel picks
+ *      the site from the name sent inside the secure connection, so no lookup is needed at all,
+ *   3. DNS-over-HTTPS to Google, Cloudflare, then Quad9, reached by IP address,
+ *   4. the last addresses that worked for this host, kept on disk.
  * Every successful answer is remembered for step 3.
  */
 class SmartDns(context: Context, bootstrap: OkHttpClient) : Dns {
@@ -31,7 +33,15 @@ class SmartDns(context: Context, bootstrap: OkHttpClient) : Dns {
             .bootstrapDnsHosts(ip("1.1.1.1"), ip("1.0.0.1"))
             .includeIPv6(false)
             .build(),
+        "Quad9" to DnsOverHttps.Builder().client(bootstrap)
+            .url("https://dns.quad9.net/dns-query".toHttpUrl())
+            .bootstrapDnsHosts(ip("9.9.9.9"), ip("149.112.112.112"))
+            .includeIPv6(false)
+            .build(),
     )
+
+    /** Vercel's legacy anycast edge, which serves every *.vercel.app site (cname.vercel-dns.com). */
+    private val vercelEdge = listOf("76.76.21.21", "76.76.21.93", "66.33.60.130", "76.76.21.164")
 
     @Volatile private var lastNote = ""
 
@@ -43,7 +53,12 @@ class SmartDns(context: Context, bootstrap: OkHttpClient) : Dns {
         } catch (_: UnknownHostException) {
         } catch (_: Throwable) {
         }
-        // 2. Secure DNS directly to Google / Cloudflare.
+        // 2. Our CMS on Vercel: connect to Vercel's edge by address.
+        if (hostname.endsWith(".vercel.app")) {
+            note("Network DNS failed for $hostname; connecting to Vercel's edge directly")
+            return vercelEdge.map(::ip)
+        }
+        // 3. Secure DNS directly to Google / Cloudflare / Quad9.
         for ((name, resolver) in doh) {
             try {
                 val r = resolver.lookup(hostname)
@@ -54,7 +69,7 @@ class SmartDns(context: Context, bootstrap: OkHttpClient) : Dns {
             } catch (_: Throwable) {
             }
         }
-        // 3. Last addresses that worked.
+        // 4. Last addresses that worked.
         val saved = prefs.getString(hostname, null)?.split(',')?.mapNotNull { s ->
             try { InetAddress.getByName(s.trim()) } catch (_: Throwable) { null } // IP literals: no lookup
         }.orEmpty()
