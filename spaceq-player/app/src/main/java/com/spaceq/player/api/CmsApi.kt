@@ -112,6 +112,12 @@ object Http {
     }
 
     private fun build(c: Context): OkHttpClient {
+        // Plain client (system DNS) used only to reach the secure-DNS servers by IP.
+        val bootstrap = base(c).build()
+        return base(c).dns(SmartDns(c, bootstrap)).build()
+    }
+
+    private fun base(c: Context): OkHttpClient.Builder {
         val b = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -126,7 +132,7 @@ object Http {
                 AppLog.w("Bundled certificates unavailable, using system trust only", t)
             }
         }
-        return b.build()
+        return b
     }
 
     private fun systemTrustManager(): X509TrustManager {
