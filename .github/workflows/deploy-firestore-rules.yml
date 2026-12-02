@@ -1,0 +1,44 @@
+name: Publish Firestore rules
+# Publishes spaceq-display/firestore.rules to Firebase whenever it changes:
+#   uat  -> UAT project        (secret FIREBASE_SA_UAT)
+#   main -> production project (secret FIREBASE_SA_PROD)
+# Each secret is the service-account JSON of that Firebase project (the same JSON used for
+# FIREBASE_SERVICE_ACCOUNT_JSON in Vercel).
+on:
+  push:
+    branches: [uat, main]
+    paths:
+      - 'spaceq-display/firestore.rules'
+      - '.github/workflows/deploy-firestore-rules.yml'
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spaceq-display
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pick the Firebase project for this branch
+        id: pick
+        env:
+          SA_UAT: ${{ secrets.FIREBASE_SA_UAT }}
+          SA_PROD: ${{ secrets.FIREBASE_SA_PROD }}
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then SA="$SA_PROD"; NAME=FIREBASE_SA_PROD; else SA="$SA_UAT"; NAME=FIREBASE_SA_UAT; fi
+          if [ -z "$SA" ]; then
+            echo "::warning::Secret $NAME is not set, so the rules were NOT published. Add it in GitHub → Settings → Secrets and variables → Actions."
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          PID=$(jq -r .project_id "$RUNNER_TEMP/sa.json")
+          echo "Publishing rules to Firebase project: $PID"
+          echo "project=$PID" >> "$GITHUB_OUTPUT"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Publish rules
+        if: steps.pick.outputs.skip != 'true'
+        run: npx -y firebase-tools@13 deploy --only firestore:rules --project "${{ steps.pick.outputs.project }}" --non-interactive
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
