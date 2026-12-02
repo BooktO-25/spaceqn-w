@@ -62,8 +62,18 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     }
 
     const metrics = computeCreativeMetrics(contents.map(c => c.id), devices, playlists);
+    // Each physical screen counted once, even if it runs several of this client's creatives.
+    const running = new Set<string>(), online = new Set<string>();
+    for (const m of Object.values(metrics)) {
+      for (const s of m.screens) {
+        if (!s.running) continue;
+        running.add(s.id);
+        if (s.online) online.add(s.id);
+      }
+    }
     const body = {
       ok: true,
+      summary: { screensRunning: running.size, screensOnline: online.size },
       generatedAt: new Date().toISOString(),
       client: { name: String(client.name || 'Client') },
       network: String(business.name || 'SpaceQ Display'),

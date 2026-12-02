@@ -13,7 +13,10 @@ type Creative = {
   screensRunning: number; screensOnline: number; verified: Counts; reported: Counts; airtimeSec: Counts;
   lastPlayedDay: string; daily: Array<{ day: string; verified: number; reported: number }>; screens: Screen[];
 };
-type Report = { ok: boolean; error?: string; generatedAt?: string; client?: { name: string }; network?: string; creatives?: Creative[] };
+type Report = {
+  ok: boolean; error?: string; generatedAt?: string; client?: { name: string }; network?: string; creatives?: Creative[];
+  summary?: { screensRunning: number; screensOnline: number };
+};
 type Range = 'today' | 'd7' | 'd30' | 'd60';
 
 const RANGES: Record<Range, string> = { today: 'Today', d7: 'Last 7 days', d30: 'Last 30 days', d60: 'Last 60 days' };
@@ -52,7 +55,8 @@ export const ClientReportPage: React.FC<{ token: string }> = ({ token }) => {
   const total = (f: (c: Creative) => number) => cs.reduce((t, c) => t + f(c), 0);
   const verified = total(c => c.verified[range]);
   const reported = total(c => c.reported[range]);
-  const screensLive = total(c => c.screensRunning);
+  // Distinct screens (a screen running two of the client's ads counts once).
+  const screensLive = report.summary?.screensRunning ?? Math.max(0, ...cs.map(c => c.screensRunning));
   const airtime = total(c => c.airtimeSec[range]);
 
   return (
@@ -72,7 +76,7 @@ export const ClientReportPage: React.FC<{ token: string }> = ({ token }) => {
       </header>
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
-        <Stat label="Screens running your ads" value={n(screensLive)} />
+        <Stat label="Screens running your ads" value={n(screensLive)} sub={report.summary ? `${report.summary.screensOnline} online now` : ''} />
         <Stat label="Verified plays" value={n(verified)} accent />
         <Stat label="Other reported plays" value={n(reported)} />
         <Stat label="Total airtime" value={air(airtime)} />
@@ -158,10 +162,11 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
-const Stat: React.FC<{ label: string; value: string; accent?: boolean }> = ({ label, value, accent }) => (
+const Stat: React.FC<{ label: string; value: string; accent?: boolean; sub?: string }> = ({ label, value, accent, sub }) => (
   <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
     <p className="text-xs text-slate-400">{label}</p>
     <p className={`text-2xl font-bold mt-1 ${accent ? 'text-pink-400' : 'text-white'}`}>{value}</p>
+    {sub && <p className="text-[11px] text-slate-500 mt-0.5">{sub}</p>}
   </div>
 );
 
