@@ -101,6 +101,8 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       versionCode: iv(num(st.versionCode, 1e9)),
       updateState: sv(str(st.updateState, 160)),
       installAllowed: bv(st.installAllowed === true),
+      screenOn: bv(st.screenOn !== false),
+      adminAllowed: bv(st.adminAllowed === true),
     }));
     set('storageCachedMb', iv(Math.round(usedBytes / (1024 * 1024))));
 
@@ -147,6 +149,12 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       set('lastSyncStatus', sv('COMPLETED'));
       set('lastSyncAt', sv(nowIso));
       set('lastSyncError', sv(''));
+    }
+
+    // CMS "Turn screen on/off": record that the TV carried it out.
+    const powerAck = str(body.powerAck, 128);
+    if (powerAck && powerAck === d.playerPowerCommand?.id) {
+      set('playerPowerAck', mv({ id: sv(powerAck), at: sv(nowIso) }));
     }
 
     // Daily counters, aggregated from this batch.

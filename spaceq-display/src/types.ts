@@ -189,11 +189,15 @@ export interface Device {
   playerAutoUpdate?: boolean;
   /** Changing this asks the TV to check and show the install prompt now. */
   playerUpdateCommandId?: string;
+  /** "Turn screen on/off" sent from the CMS; the TV acknowledges it in playerPowerAck. */
+  playerPowerCommand?: { id: string; action: 'WAKE' | 'SLEEP'; at: string };
+  playerPowerAck?: { id: string; at: string };
   /** Health reported by the native player every minute. */
   playerStatus?: {
     updatedAt?: string; appVersion?: string; nowPlaying?: string; offline?: boolean; lastError?: string;
     overlayAllowed?: boolean; keepOnTop?: boolean; comeBackSeconds?: number;
     versionCode?: number; updateState?: string; installAllowed?: boolean;
+    screenOn?: boolean; adminAllowed?: boolean;
   };
 }
 
