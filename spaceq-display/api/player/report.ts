@@ -102,6 +102,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       updateState: sv(str(st.updateState, 160)),
       installAllowed: bv(st.installAllowed === true),
       screenOn: bv(st.screenOn !== false),
+      screenMode: sv(['on', 'standby', 'black'].includes(st.screenMode) ? st.screenMode : ''),
       adminAllowed: bv(st.adminAllowed === true),
     }));
     set('storageCachedMb', iv(Math.round(usedBytes / (1024 * 1024))));

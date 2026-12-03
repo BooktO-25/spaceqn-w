@@ -197,7 +197,7 @@ export interface Device {
     updatedAt?: string; appVersion?: string; nowPlaying?: string; offline?: boolean; lastError?: string;
     overlayAllowed?: boolean; keepOnTop?: boolean; comeBackSeconds?: number;
     versionCode?: number; updateState?: string; installAllowed?: boolean;
-    screenOn?: boolean; adminAllowed?: boolean;
+    screenOn?: boolean; adminAllowed?: boolean; screenMode?: 'on' | 'standby' | 'black' | '';
   };
 }
 
