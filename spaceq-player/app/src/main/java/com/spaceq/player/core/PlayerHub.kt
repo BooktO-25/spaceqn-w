@@ -48,6 +48,11 @@ object PlayerHub {
     private val _mediaReady = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val mediaReady: SharedFlow<String> = _mediaReady.asSharedFlow()
 
+    /** CMS "Turn screen off" is active: content stopped, screen black, backlight at minimum. */
+    private val _sleeping = MutableStateFlow(false)
+    val sleeping: StateFlow<Boolean> = _sleeping.asStateFlow()
+    fun setSleeping(on: Boolean) { _sleeping.value = on }
+
     fun setMode(m: ScreenMode) { _mode.value = m }
     fun updateStatus(f: (SyncStatus) -> SyncStatus) { _status.value = f(_status.value) }
     fun notifyMediaReady(contentId: String) { _mediaReady.tryEmit(contentId) }

@@ -22,6 +22,31 @@ class AdminReceiver : DeviceAdminReceiver()
  *  - Sleep: DevicePolicyManager.lockNow() turns the screen off; needs device admin.
  */
 object PowerControl {
+    private fun prefs(c: Context) = c.getSharedPreferences("player_power", Context.MODE_PRIVATE)
+
+    /** Restores "screen off" after a restart, so a power cut doesn't switch content back on. */
+    fun restore(c: Context) {
+        if (prefs(c).getBoolean("sleeping", false)) PlayerHub.setSleeping(true)
+    }
+
+    private fun setSleeping(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("sleeping", on).commit()
+        PlayerHub.setSleeping(on)
+    }
+
+    /** What the CMS shows: "on", "standby" (panel really off) or "black" (player's screen-off mode). */
+    fun screenMode(c: Context): String = when {
+        !isScreenOn(c) -> "standby"
+        PlayerHub.sleeping.value -> "black"
+        else -> "on"
+    }
+
+    /** Remote button pressed during screen-off: someone at the TV wants it on. */
+    fun wakeLocally(c: Context) {
+        if (!PlayerHub.sleeping.value) return
+        AppLog.i("Screen switched back on from the remote")
+        setSleeping(c, false)
+    }
     fun isScreenOn(c: Context): Boolean = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
 
     private fun admin(c: Context) = ComponentName(c, AdminReceiver::class.java)
@@ -32,6 +57,7 @@ object PowerControl {
     @Suppress("DEPRECATION")
     fun wake(c: Context) {
         AppLog.i("CMS: turn screen on")
+        setSleeping(c, false)
         try {
             val pm = c.getSystemService(Context.POWER_SERVICE) as PowerManager
             pm.newWakeLock(
@@ -51,19 +77,28 @@ object PowerControl {
         }
     }
 
+    /**
+     * Content stops and the screen goes black at minimum backlight immediately (works on every
+     * TV, no permission needed). If "Screen off from CMS" is allowed, Android's real standby is
+     * also requested; many TVs honour it, some (e.g. this Thomson/Skyworth) only show a lock
+     * screen, which the black screen then covers.
+     */
     fun sleep(c: Context): Boolean {
         AppLog.i("CMS: turn screen off")
-        if (!adminAllowed(c)) {
-            AppLog.w("Can't turn the screen off: allow 'Screen off from CMS' on the TV first")
-            return false
+        setSleeping(c, true)
+        if (adminAllowed(c)) {
+            try {
+                (c.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).lockNow()
+            } catch (t: Throwable) {
+                AppLog.w("Standby request failed: ${t.message}")
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                AppLog.i(if (isScreenOn(c)) "TV ignored standby; screen is black with backlight at minimum instead" else "TV is in standby")
+            }, 5_000)
+        } else {
+            AppLog.i("Screen off: black screen, backlight at minimum (allow 'Screen off from CMS' for real standby)")
         }
-        return try {
-            (c.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).lockNow()
-            true
-        } catch (t: Throwable) {
-            AppLog.w("Screen off failed", t)
-            false
-        }
+        return true
     }
 
     /** Opens Android's "activate device admin" screen (status menu). */

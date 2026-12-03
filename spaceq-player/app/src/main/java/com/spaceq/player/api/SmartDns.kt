@@ -41,7 +41,7 @@ class SmartDns(context: Context, bootstrap: OkHttpClient) : Dns {
     )
 
     /** Vercel's legacy anycast edge, which serves every *.vercel.app site (cname.vercel-dns.com). */
-    private val vercelEdge = listOf("76.76.21.21", "76.76.21.93", "66.33.60.130", "76.76.21.164")
+    private val vercelEdge = listOf("76.76.21.21", "76.76.21.93", "66.33.60.130")
 
     @Volatile private var lastNote = ""
 

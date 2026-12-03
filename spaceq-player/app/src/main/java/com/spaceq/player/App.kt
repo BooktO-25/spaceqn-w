@@ -29,6 +29,7 @@ class App : Application() {
         AppLog.init(this)
         TrustedClock.init(this)
         installCrashRecovery()
+        com.spaceq.player.service.PowerControl.restore(this)
         AppLog.i("Process start, version ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL} (API ${Build.VERSION.SDK_INT})")
 
         val dm = resources.displayMetrics

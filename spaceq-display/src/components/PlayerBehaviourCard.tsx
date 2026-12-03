@@ -82,7 +82,9 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
             <Power className="w-4 h-4 text-indigo-500" />
             <span className="text-sm font-semibold text-slate-900 dark:text-white">Screen power</span>
             <span className="text-[11px] text-slate-500">
-              {device.playerStatus?.screenOn === undefined ? '' : device.playerStatus.screenOn ? 'Screen is on' : 'Screen is off (standby)'}
+              {device.playerStatus?.screenMode === 'black' ? 'Screen is off (black, backlight minimum)'
+                : device.playerStatus?.screenMode === 'standby' ? 'Screen is off (TV standby)'
+                : device.playerStatus?.screenOn === undefined ? '' : device.playerStatus.screenOn ? 'Screen is on' : 'Screen is off (standby)'}
               {device.playerPowerCommand && (device.playerPowerAck?.id === device.playerPowerCommand.id
                 ? ` · last command done (${device.playerPowerCommand.action === 'WAKE' ? 'on' : 'off'})`
                 : ` · sending "${device.playerPowerCommand.action === 'WAKE' ? 'turn on' : 'turn off'}"…`)}
@@ -92,17 +94,14 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
             <button disabled={saving}
               onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'WAKE', at: new Date().toISOString() } }, 'Turn on sent: the TV wakes within about a minute if it is in network standby.')}
               className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5">Turn screen on</button>
-            <button disabled={saving || device.playerStatus?.adminAllowed === false}
-              title={device.playerStatus?.adminAllowed === false ? "Allow 'Screen off from CMS' on the TV first (MENU → More)" : ''}
+            <button disabled={saving}
               onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'SLEEP', at: new Date().toISOString() } }, 'Turn off sent: the screen goes to standby within about a minute.')}
               className="rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-white text-xs font-semibold px-3 py-1.5">Turn screen off</button>
           </div>
         </div>
-        {device.playerStatus?.adminAllowed === false && (
-          <p className="mt-2 text-xs text-amber-600">To turn the screen off remotely, on the TV allow "Screen off from CMS" (MENU key → More).</p>
-        )}
         <p className="mt-1 text-[11px] text-slate-500">
-          "Turn on" works while the TV is in standby with network standby enabled and the player still running. It can't power on a TV with no electricity.
+          "Turn off" stops content and blacks the screen with the backlight at minimum; if the TV supports it (and "Screen off from CMS" is allowed on the TV), it also goes into real standby.
+          Any remote button or "Turn on" brings it back. "Turn on" can't power a TV with no electricity.
         </p>
       </div>
 

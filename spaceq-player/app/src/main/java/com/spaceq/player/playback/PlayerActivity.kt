@@ -70,6 +70,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     private var failuresInARow = 0
 
     private val advance = Runnable { playNext() }
+    private lateinit var sleepCover: View
 
     companion object { const val EXTRA_WAKE = "spaceq_wake" }
 
@@ -109,6 +110,9 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         rotated.addView(content)
         rotated.addView(overlay)
         root.addView(rotated, FrameLayout.LayoutParams(-1, -1))
+        // "Turn screen off" from the CMS: covers everything, fully black.
+        sleepCover = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        root.addView(sleepCover, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
         stage = Stage(this, content, { Config.baseUrl(this) }, this)
@@ -117,6 +121,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
 
         scope.launch { PlayerHub.mode.collect { onMode(it) } }
         scope.launch { PlayerHub.status.collect { refreshOverlays() } }
+        scope.launch { PlayerHub.sleeping.collect { applySleep(it) } }
         scope.launch { PlayerHub.mediaReady.collect { if (current == null && pendingSlot == null) kick() } }
         handler.post(ticker)
     }
@@ -177,8 +182,31 @@ class PlayerActivity : Activity(), Stage.Callbacks {
 
     private fun kick() = handler.post { if (current == null && pendingSlot == null) playNext() }
 
+    private fun applySleep(on: Boolean) {
+        val lp = window.attributes
+        if (on) {
+            handler.removeCallbacks(advance)
+            endCurrentPlay()
+            current = null
+            pendingSlot = null
+            stage.pause()
+            sleepCover.visibility = View.VISIBLE
+            sleepCover.bringToFront()
+            lp.screenBrightness = 0f // backlight to minimum where the TV allows it
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // let the TV's own sleep timer act
+        } else {
+            sleepCover.visibility = View.GONE
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            stage.resume()
+            if (mode is ScreenMode.Playing) kick()
+        }
+        window.attributes = lp
+    }
+
     private fun playNext() {
         handler.removeCallbacks(advance)
+        if (PlayerHub.sleeping.value) { PlayerHub.beat(); return }
         val m = manifest ?: return
         when (val next = engine.next(m, TrustedClock.now(), SystemClock.elapsedRealtime())) {
             is Next.Play -> {
@@ -268,10 +296,10 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 AppLog.w("Item took too long to prepare, skipping")
                 pendingSlot?.let { onFailed(it, "prepare timeout", false) }
             }
-            if (!overdue) PlayerHub.beat()
+            if (!overdue || PlayerHub.sleeping.value) PlayerHub.beat()
             stage.maintain()
             sync.tick()
-            if (mode is ScreenMode.Playing && current == null && pendingSlot == null && !handler.hasCallbacksCompat()) playNext()
+            if (!PlayerHub.sleeping.value && mode is ScreenMode.Playing && current == null && pendingSlot == null && !handler.hasCallbacksCompat()) playNext()
             handler.postDelayed(this, 5_000)
         }
     }
@@ -331,6 +359,11 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // Screen switched off from the CMS: any remote button switches it back on.
+        if (PlayerHub.sleeping.value) {
+            com.spaceq.player.service.PowerControl.wakeLocally(this)
+            return true
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO -> { showStatus(); return true }
             KeyEvent.KEYCODE_BACK -> { if (tapCount(backTaps) >= 5) { backTaps.clear(); showStatus() }; return true }
