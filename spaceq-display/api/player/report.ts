@@ -105,6 +105,9 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       screenMode: sv(['on', 'standby', 'black'].includes(st.screenMode) ? st.screenMode : ''),
       adminAllowed: bv(st.adminAllowed === true),
     }));
+    // Push token so the CMS can reach this TV instantly, even in standby (see api/player/push.ts).
+    const fcm = str(st.fcmToken, 400);
+    if (/^[A-Za-z0-9_:\-]{20,400}$/.test(fcm) && fcm !== d.playerFcmToken) set('playerFcmToken', sv(fcm));
     set('storageCachedMb', iv(Math.round(usedBytes / (1024 * 1024))));
 
     // Same shape as the web kiosk's mediaSync so the existing CMS media panel shows native players too.
