@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { doc, updateDoc, deleteField } from 'firebase/firestore';
 import { Download, Power, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { Device } from '../types';
 
 /**
@@ -11,6 +11,23 @@ import { Device } from '../types';
  */
 const DELAYS = [5, 10, 30, 60, 300];
 const label = (s: number) => (s < 60 ? `${s} seconds` : `${s / 60} minute${s >= 120 ? 's' : ''}`);
+
+/** Instant delivery through Firebase push (wakes the TV app even in standby). Falls back to the poll. */
+async function pushNow(deviceId: string, kind: 'power' | 'sync'): Promise<boolean> {
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return false;
+    const r = await fetch('/api/player/push', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ deviceId, kind }),
+    });
+    const j = await r.json().catch(() => ({}));
+    return r.ok && j.pushed === true;
+  } catch {
+    return false;
+  }
+}
 
 export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) => {
   const [saving, setSaving] = useState(false);
@@ -25,7 +42,8 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
     setNote('');
     try {
       await updateDoc(doc(db, 'devices', device.id), patch);
-      setNote(`${msg} The TV applies it within about a minute.`);
+      const pushed = await pushNow(device.id, 'playerPowerCommand' in patch ? 'power' : 'sync');
+      setNote(pushed ? `${msg.split(':')[0]}: sent instantly to the TV.` : `${msg} The TV applies it within about a minute.`);
     } catch (e) {
       console.error(e);
       setNote('Could not save. Check your permissions.');
@@ -92,10 +110,10 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
           </div>
           <div className="flex items-center gap-2">
             <button disabled={saving}
-              onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'WAKE', at: new Date().toISOString() } }, 'Turn on sent: the TV wakes within about a minute if it is in network standby.')}
+              onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'WAKE', at: new Date().toISOString() } }, 'Turn on sent: the TV wakes within about a minute.')}
               className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5">Turn screen on</button>
             <button disabled={saving}
-              onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'SLEEP', at: new Date().toISOString() } }, 'Turn off sent: the screen goes to standby within about a minute.')}
+              onClick={() => save({ playerPowerCommand: { id: String(Date.now()), action: 'SLEEP', at: new Date().toISOString() } }, 'Turn off sent: the screen goes off within about a minute.')}
               className="rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-white text-xs font-semibold px-3 py-1.5">Turn screen off</button>
           </div>
         </div>

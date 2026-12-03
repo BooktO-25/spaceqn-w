@@ -38,6 +38,7 @@ class App : Application() {
         })
         sync = SyncEngine(this, scope, dm.widthPixels, dm.heightPixels).also { it.start() }
         PlayerService.start(this)
+        com.spaceq.player.push.Push.init(this)
     }
 
     /** Any crash: write it to the log, schedule a relaunch in 3 s, then exit cleanly. */

@@ -31,7 +31,7 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
   const now = Math.floor(Date.now() / 1000);
   const unsigned = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + base64Url(JSON.stringify({
-    iss: account.client_email, scope: 'https://www.googleapis.com/auth/datastore',
+    iss: account.client_email, scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging',
     aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
   }));
   const signer = createSign('RSA-SHA256');
@@ -105,4 +105,23 @@ export async function firestoreQueryEq(collection: string, field: string, value:
 
 export function getFirebaseProjectId(): string {
   return loadServiceAccount().project_id;
+}
+
+/**
+ * Sends a high-priority FCM data message to one TV. High priority is what lets Google Play
+ * services wake the app while the TV is in standby (the same channel Google Home uses).
+ * Returns 'ok', 'unregistered' (token is dead: app uninstalled / data cleared) or an error text.
+ */
+export async function fcmSend(token: string, data: Record<string, string>, ttlSeconds = 600): Promise<'ok' | 'unregistered' | string> {
+  const account = loadServiceAccount();
+  const res = await authenticatedFetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH', ttl: `${ttlSeconds}s` } } }),
+  });
+  if (res.ok) return 'ok';
+  const body = await res.json().catch(() => ({})) as any;
+  const code = String(body?.error?.details?.find?.((d: any) => d?.errorCode)?.errorCode || body?.error?.status || res.status);
+  if (code === 'UNREGISTERED' || (res.status === 404)) return 'unregistered';
+  return `FCM ${res.status} ${code}: ${String(body?.error?.message || '').slice(0, 160)}`;
 }

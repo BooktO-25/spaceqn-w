@@ -218,12 +218,19 @@ class SyncEngine(
     @Volatile private var pendingPowerAck: String? = null
 
     /** Runs a CMS "Turn screen on/off" exactly once (the id is remembered across restarts). */
-    private fun handlePowerCommand(m: Manifest) {
-        val id = m.powerCommandId
-        if (id.isBlank() || id == ackPrefs.getString("power_done", "")) return
-        ackPrefs.edit().putString("power_done", id).apply()
+    private fun handlePowerCommand(m: Manifest) = runPowerCommand(m.powerCommandId, m.powerAction)
+
+    /** Same command can arrive twice (instant push + poll); the id makes it run once. */
+    @Synchronized
+    fun runPowerCommand(id: String, action: String) {
+        val done = ackPrefs.getString("power_done", "") ?: ""
+        if (id.isBlank() || action !in setOf("WAKE", "SLEEP") || id == done) return
+        // Ids are send times: a late push of an older command must not undo a newer one.
+        val idN = id.toLongOrNull(); val doneN = done.toLongOrNull()
+        if (idN != null && doneN != null && idN < doneN) return
+        ackPrefs.edit().putString("power_done", id).commit()
         val ok = android.os.Handler(android.os.Looper.getMainLooper()).post {
-            when (m.powerAction) {
+            when (action) {
                 "WAKE" -> PowerControl.wake(context)
                 "SLEEP" -> PowerControl.sleep(context)
             }
@@ -419,6 +426,7 @@ class SyncEngine(
             .put("screenOn", PowerControl.isScreenOn(context) && !PlayerHub.sleeping.value)
             .put("screenMode", PowerControl.screenMode(context))
             .put("adminAllowed", PowerControl.adminAllowed(context))
+            .put("fcmToken", com.spaceq.player.push.Push.token)
             .put("comeBackSeconds", Config.effectiveComeBackSeconds(context))
             .put("cacheBytes", media.usedBytes())
             .put("limitBytes", media.limitBytes())

@@ -44,9 +44,9 @@ jobs:
           PLAYER_KEYSTORE_PASSWORD: ${{ secrets.PLAYER_KEYSTORE_PASSWORD }}
         # main builds talk to production; every other branch to the UAT deployment.
         run: |
-          if [ "${{ github.ref }}" = "refs/heads/main" ]; then URL=https://spaceqn-w.vercel.app; else URL=https://spaceqn-w-git-uat-spaceq1.vercel.app; fi
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then URL=https://spaceqn-w.vercel.app; FB=prod; else URL=https://spaceqn-w-git-uat-spaceq1.vercel.app; FB=uat; fi
           echo "CMS address baked into this APK: $URL"
-          gradle assembleRelease --no-daemon -PcmsBaseUrl=$URL \
+          gradle assembleRelease --no-daemon -PcmsBaseUrl=$URL -PfirebaseEnv=$FB \
             -PversionCode=$((100 + ${{ github.run_number }})) -PversionName=1.2.${{ github.run_number }}
       - name: Check the signature
         run: |
