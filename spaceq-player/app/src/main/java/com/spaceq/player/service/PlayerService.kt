@@ -57,6 +57,15 @@ class PlayerService : Service() {
         goForeground()
         holdStandbyLocks()
         handler.postDelayed(watchdog, 15_000)
+        // Someone switched the TV on (remote power button, Google Home): show content again.
+        try {
+            val f = android.content.IntentFilter(Intent.ACTION_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOn, f, Context.RECEIVER_EXPORTED) else registerReceiver(screenOn, f)
+        } catch (t: Throwable) { AppLog.w("Screen-on listener failed", t) }
+    }
+
+    private val screenOn = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = PowerControl.onScreenTurnedOn(c)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,6 +78,7 @@ class PlayerService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         removeAnchor()
+        try { unregisterReceiver(screenOn) } catch (_: Throwable) {}
         try { cpuLock?.release() } catch (_: Throwable) {}
         try { wifiLock?.release() } catch (_: Throwable) {}
         super.onDestroy()

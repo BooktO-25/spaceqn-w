@@ -26,11 +26,27 @@ object PowerControl {
 
     /** Restores "screen off" after a restart, so a power cut doesn't switch content back on. */
     fun restore(c: Context) {
-        if (prefs(c).getBoolean("sleeping", false)) PlayerHub.setSleeping(true)
+        if (!prefs(c).getBoolean("sleeping", false)) return
+        // Turned off into real standby, and now the screen is on: someone switched the TV on.
+        if (prefs(c).getString("sleep_kind", "") != "black" && isScreenOn(c)) {
+            AppLog.i("TV was switched on after a CMS 'turn off'; showing content")
+            setSleeping(c, false)
+            return
+        }
+        PlayerHub.setSleeping(true)
+    }
+
+    /** Screen came on (power button, Google Home, CMS wake). Any of these means "show content". */
+    fun onScreenTurnedOn(c: Context) {
+        if (!PlayerHub.sleeping.value) return
+        AppLog.i("TV switched on; showing content")
+        setSleeping(c, false)
     }
 
     private fun setSleeping(c: Context, on: Boolean) {
-        prefs(c).edit().putBoolean("sleeping", on).commit()
+        val e = prefs(c).edit().putBoolean("sleeping", on)
+        if (!on) e.remove("sleep_kind")
+        e.commit()
         PlayerHub.setSleeping(on)
     }
 
@@ -93,9 +109,12 @@ object PowerControl {
                 AppLog.w("Standby request failed: ${t.message}")
             }
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                AppLog.i(if (isScreenOn(c)) "TV ignored standby; screen is black with backlight at minimum instead" else "TV is in standby")
+                val standby = !isScreenOn(c)
+                if (PlayerHub.sleeping.value) prefs(c).edit().putString("sleep_kind", if (standby) "standby" else "black").apply()
+                AppLog.i(if (standby) "TV is in standby" else "TV ignored standby; screen is black with backlight at minimum instead")
             }, 5_000)
         } else {
+            prefs(c).edit().putString("sleep_kind", "black").apply()
             AppLog.i("Screen off: black screen, backlight at minimum (allow 'Screen off from CMS' for real standby)")
         }
         return true
