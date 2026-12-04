@@ -3,6 +3,7 @@ import { firestoreBatchGet } from '../_lib/firebaseAdmin.js';
 import { decodeFields, docIdFromName } from '../_lib/firestoreValues.js';
 import { authenticatePlayer, header, rejectAuth, RequestLike, ResponseLike } from '../_lib/playerAuth.js';
 import { toYouTubeEmbedUrl } from '../_lib/youtubeEmbed.js';
+import { pickOverlayConfigs } from '../_lib/overlays.js';
 
 /**
  * GET /api/player/manifest
@@ -63,6 +64,18 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     const broadcast = bo ? { playlistId: bo.playlistId as string, expiresAt: typeof bo.expiresAt === 'string' ? bo.expiresAt : null } : null;
 
     const playlistIds = Array.from(new Set([...assigned, ...(broadcast ? [broadcast.playlistId] : [])])).slice(0, 50);
+    // Feature Editor overlays (ticker, frame, cube, mascot, QR) for this screen.
+    const overlayDocs = await batchGetDocs([`scrollingMessages/${businessId}`, `scrollingMessages/${businessId}_devices`]);
+    const overlays = pickOverlayConfigs(
+      overlayDocs.find(o => o.id === businessId) || null,
+      overlayDocs.find(o => o.id === `${businessId}_devices`) || null,
+      auth.deviceId,
+    );
+    const host = String(header(req, 'x-forwarded-host') || header(req, 'host') || '').split(',')[0].trim();
+    const qrUrl = overlays.qr && /^[a-z0-9.-]+(:\d+)?$/i.test(host)
+      ? `https://${host}/info?businessId=${encodeURIComponent(businessId)}${overlays.qr.deviceScope ? `&deviceId=${encodeURIComponent(auth.deviceId)}` : ''}`
+      : '';
+
     const playlistDocs = (await batchGetDocs(playlistIds.map(id => `playlists/${id}`)))
       .filter(p => p.businessId === businessId);
 
@@ -145,6 +158,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       broadcast,
       playlists,
       contents,
+      overlays: { ...overlays, qrUrl },
     };
 
     const body = JSON.stringify(manifest);

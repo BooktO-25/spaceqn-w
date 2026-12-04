@@ -5,6 +5,7 @@ import {KioskDisplay} from './components/KioskDisplay.tsx';
 import { RateCardPage } from './components/RateCardPage.tsx';
 import { PublicInfoPage } from './components/PublicInfoPage.tsx';
 import { PlayerRenderPage } from './components/PlayerRenderPage.tsx';
+import { PlayerOverlayPage } from './components/PlayerOverlayPage.tsx';
 import { ClientReportPage } from './components/ClientReportPage.tsx';
 import './index.css';
 
@@ -27,11 +28,13 @@ const isPublicInfo = path === '/info';
 const isAdminEntrance = path === '/willgax';
 // Native SpaceQ Player: renders CMS-built pages inside the app's WebView.
 const isPlayerRender = path === '/player-render';
+// Native SpaceQ Player: Feature Editor overlays drawn over its playback.
+const isPlayerOverlay = path === '/player-overlay';
 // Public live ad report for a client: /report/<token> (no login).
 const reportToken = /^\/report\/([a-f0-9]{32})$/.exec(path)?.[1] || '';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {reportToken ? <ClientReportPage token={reportToken} /> : isPlayerRender ? <PlayerRenderPage /> : isKiosk ? <KioskDisplay /> : isRateCard ? <RateCardPage /> : isPublicInfo ? <PublicInfoPage /> : <App isAdminEntrance={isAdminEntrance} />}
+    {reportToken ? <ClientReportPage token={reportToken} /> : isPlayerRender ? <PlayerRenderPage /> : isPlayerOverlay ? <PlayerOverlayPage /> : isKiosk ? <KioskDisplay /> : isRateCard ? <RateCardPage /> : isPublicInfo ? <PublicInfoPage /> : <App isAdminEntrance={isAdminEntrance} />}
   </StrictMode>,
 );
