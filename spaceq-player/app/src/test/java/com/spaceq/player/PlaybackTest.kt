@@ -121,4 +121,15 @@ class PlaybackTest {
         val ms = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(2026, 11, 1, 20, 0) }.timeInMillis
         assertEquals("2026-12-02", ScheduleResolver.localDay("Asia/Kolkata", ms))
     }
+
+    @Test fun overlaysParsedFromManifest() {
+        assertEquals(false, manifest().hasOverlays)
+        val on = Manifest.parse("""{"device":{"id":"1"},"playlists":[],"contents":[],
+          "overlays":{"scrolling":{"enabled":true,"message":"Hi"},"frame":null,"cube":null,"mascot":null,"qr":null,"qrUrl":""}}""")
+        assertEquals(true, on.hasOverlays)
+        assert(on.overlaysJson.contains("\"message\":\"Hi\""))
+        val off = Manifest.parse("""{"device":{"id":"1"},"playlists":[],"contents":[],
+          "overlays":{"scrolling":null,"frame":null,"cube":null,"mascot":null,"qr":null,"qrUrl":""}}""")
+        assertEquals(false, off.hasOverlays)
+    }
 }

@@ -332,26 +332,8 @@ class Stage(
             webViewClient = object : WebViewClient() {
                 // CMS pages: fetch them through the app's network stack (with the DNS fallback),
                 // so they still load on networks whose DNS blocks or fails for the CMS address.
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                    if (!template || request.method != "GET") return null
-                    val host = request.url.host ?: return null
-                    val cmsHost = try { Uri.parse(baseUrl()).host } catch (_: Throwable) { null }
-                    if (host != cmsHost && !host.endsWith("cloudinary.com")) return null
-                    return try {
-                        val req = okhttp3.Request.Builder().url(request.url.toString()).apply {
-                            request.requestHeaders.forEach { (k, v) -> if (!k.equals("Accept-Encoding", true)) header(k, v) }
-                        }.build()
-                        val res = com.spaceq.player.api.Http.client(activity).newCall(req).execute()
-                        val type = res.header("Content-Type") ?: "application/octet-stream"
-                        val mime = type.substringBefore(';').trim()
-                        val charset = Regex("charset=([^;]+)").find(type)?.groupValues?.get(1)?.trim() ?: "utf-8"
-                        val headers = res.headers.toMultimap().mapValues { it.value.joinToString(",") }
-                            .filterKeys { !it.equals("Content-Encoding", true) && !it.equals("Content-Length", true) }
-                        WebResourceResponse(mime, charset, res.code, res.message.ifBlank { "OK" }, headers, res.body?.byteStream())
-                    } catch (_: Throwable) {
-                        null // let the WebView try on its own
-                    }
-                }
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                    if (!template) null else CmsWeb.intercept(activity, baseUrl(), request)
 
                 override fun onPageFinished(view: WebView, url: String) {
                     if (template || url == "about:blank") return
@@ -397,5 +379,30 @@ class Stage(
     private companion object {
         val TIMEOUT = Any()
         const val FADE_MS = 450L
+    }
+}
+
+
+/** CMS pages in WebViews: fetched through the app's network stack (DNS fallback included). */
+object CmsWeb {
+    fun intercept(context: android.content.Context, baseUrl: String, request: WebResourceRequest): WebResourceResponse? {
+        if (request.method != "GET") return null
+        val host = request.url.host ?: return null
+        val cmsHost = try { Uri.parse(baseUrl).host } catch (_: Throwable) { null }
+        if (host != cmsHost && !host.endsWith("cloudinary.com")) return null
+        return try {
+            val req = okhttp3.Request.Builder().url(request.url.toString()).apply {
+                request.requestHeaders.forEach { (k, v) -> if (!k.equals("Accept-Encoding", true)) header(k, v) }
+            }.build()
+            val res = com.spaceq.player.api.Http.client(context).newCall(req).execute()
+            val type = res.header("Content-Type") ?: "application/octet-stream"
+            val mime = type.substringBefore(';').trim()
+            val charset = Regex("charset=([^;]+)").find(type)?.groupValues?.get(1)?.trim() ?: "utf-8"
+            val headers = res.headers.toMultimap().mapValues { it.value.joinToString(",") }
+                .filterKeys { !it.equals("Content-Encoding", true) && !it.equals("Content-Length", true) }
+            WebResourceResponse(mime, charset, res.code, res.message.ifBlank { "OK" }, headers, res.body?.byteStream())
+        } catch (_: Throwable) {
+            null // let the WebView try on its own
+        }
     }
 }

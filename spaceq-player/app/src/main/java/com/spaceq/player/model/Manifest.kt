@@ -25,6 +25,9 @@ data class Manifest(
     val broadcast: Broadcast?,
     val playlists: List<Playlist>,
     val contents: Map<String, Content>,
+    /** Feature Editor overlays as JSON for /player-overlay; hasOverlays = at least one is on. */
+    val overlaysJson: String,
+    val hasOverlays: Boolean,
     val raw: String,
 ) {
     fun playlist(id: String?): Playlist? = playlists.firstOrNull { it.id == id }
@@ -55,6 +58,10 @@ data class Manifest(
                 },
                 playlists = o.optJSONArray("playlists").objects().map(Playlist::parse),
                 contents = contents,
+                overlaysJson = o.optJSONObject("overlays")?.toString() ?: "{}",
+                hasOverlays = o.optJSONObject("overlays")?.let { ov ->
+                    listOf("scrolling", "frame", "cube", "mascot", "qr").any { k -> ov.optJSONObject(k) != null }
+                } ?: false,
                 raw = raw,
             )
         }

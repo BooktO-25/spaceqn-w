@@ -51,6 +51,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     private val sync get() = App.sync
 
     private lateinit var rotated: RotatedStage
+    private lateinit var overlays: OverlayLayer
     private lateinit var overlay: FrameLayout
     private lateinit var pairing: PairingScreen
     private lateinit var idle: IdleScreen
@@ -110,6 +111,9 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         rotated.addView(content)
         rotated.addView(overlay)
         root.addView(rotated, FrameLayout.LayoutParams(-1, -1))
+        // Feature Editor overlays (ticker, frame, cube, mascot, QR), above the content.
+        overlays = OverlayLayer(this) { Config.baseUrl(this) }
+        overlays.view()?.let { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         // "Turn screen off" from the CMS: covers everything, fully black.
         sleepCover = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         root.addView(sleepCover, FrameLayout.LayoutParams(-1, -1))
@@ -135,6 +139,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 manifest = m.manifest
                 rotated.rotationDegrees = m.manifest.rotation
                 stage.stageRotation = m.manifest.rotation
+                overlays.update(m.manifest.overlaysJson, m.manifest.hasOverlays)
                 if (current == null && pendingSlot == null) kick()
             }
             else -> {
@@ -145,6 +150,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 handler.removeCallbacks(advance)
                 manifest = null
                 rotated.rotationDegrees = 0
+                overlays.update("{}", false)
             }
         }
         refreshOverlays()
@@ -329,6 +335,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         stage.release()
+        overlays.release()
         super.onDestroy()
     }
 
