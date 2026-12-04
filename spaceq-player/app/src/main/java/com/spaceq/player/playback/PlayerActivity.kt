@@ -365,7 +365,8 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             return true
         }
         when (keyCode) {
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO -> { showStatus(); return true }
+            // Only a real, single press opens the menu: held keys auto-repeat and used to stack dialogs.
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO -> { if (event.repeatCount == 0) showStatus(); return true }
             KeyEvent.KEYCODE_BACK -> { if (tapCount(backTaps) >= 5) { backTaps.clear(); showStatus() }; return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { event.startTracking(); return true }
         }
@@ -385,8 +386,15 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         return true
     }
 
+    private var statusDialog: AlertDialog? = null
+    private val autoCloseStatus = Runnable { runCatching { statusDialog?.dismiss() } }
+
     @Suppress("DEPRECATION")
     private fun showStatus() {
+        // One menu at a time, and it never stays up on a live screen: closes itself after 60 s.
+        if (statusDialog?.isShowing == true) return
+        handler.removeCallbacks(autoCloseStatus)
+        handler.postDelayed(autoCloseStatus, 60_000)
         val st = PlayerHub.status.value
         val fmt = SimpleDateFormat("dd MMM HH:mm:ss", Locale.US)
         fun t(ms: Long) = if (ms <= 0) "never" else fmt.format(Date(ms))
@@ -410,7 +418,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             appendLine()
             append(AppLog.tail(12))
         }
-        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+        statusDialog = AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle("SpaceQ Player status")
             .setMessage(text)
             .setPositiveButton("Close", null)
