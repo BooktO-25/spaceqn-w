@@ -40,6 +40,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val POPUP_IDLE_MS = 30_000L
+
 /**
  * The only screen. Shows the pairing code, a first-run idle screen, or the content
  * loop, and records every play. Swapping items is delegated to [Stage]; choosing them
@@ -394,14 +396,22 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     }
 
     private var statusDialog: AlertDialog? = null
-    private val autoCloseStatus = Runnable { runCatching { statusDialog?.dismiss() } }
+
+    /** Every popup closes by itself after 30 s with no remote input, so none stays on a live screen. */
+    private fun AlertDialog.Builder.showAutoClose(): AlertDialog {
+        val d = create()
+        val close = Runnable { runCatching { if (d.isShowing) d.dismiss() } }
+        d.setOnKeyListener { _, _, _ -> handler.removeCallbacks(close); handler.postDelayed(close, POPUP_IDLE_MS); false }
+        d.setOnDismissListener { handler.removeCallbacks(close) }
+        d.show()
+        handler.postDelayed(close, POPUP_IDLE_MS)
+        return d
+    }
 
     @Suppress("DEPRECATION")
     private fun showStatus() {
-        // One menu at a time, and it never stays up on a live screen: closes itself after 60 s.
+        // One menu at a time (closes itself after 30 s without input, see showAutoClose).
         if (statusDialog?.isShowing == true) return
-        handler.removeCallbacks(autoCloseStatus)
-        handler.postDelayed(autoCloseStatus, 60_000)
         val st = PlayerHub.status.value
         val fmt = SimpleDateFormat("dd MMM HH:mm:ss", Locale.US)
         fun t(ms: Long) = if (ms <= 0) "never" else fmt.format(Date(ms))
@@ -431,7 +441,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             .setPositiveButton("Close", null)
             .setNeutralButton("Sync now") { _, _ -> sync.syncNow() }
             .setNegativeButton("More…") { _, _ -> showMore() }
-            .show()
+            .showAutoClose()
     }
 
     @Suppress("DEPRECATION")
@@ -466,7 +476,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 }
             }
             .setNegativeButton("Back", null)
-            .show()
+            .showAutoClose()
     }
 
     @Suppress("DEPRECATION")
@@ -482,7 +492,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 d.dismiss()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showAutoClose()
     }
 
     @Suppress("DEPRECATION")
@@ -491,7 +501,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             .setTitle("Managed from the CMS")
             .setMessage("This setting is controlled from the SpaceQ dashboard (Devices → this screen → Player behaviour). Change it there, or set it back to \"Use the TV's setting\".")
             .setPositiveButton("OK", null)
-            .show()
+            .showAutoClose()
     }
 
     @Suppress("DEPRECATION")
@@ -501,7 +511,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             .setMessage("This TV forgets its pairing and shows a new code. Delete the old display in the CMS afterwards.")
             .setPositiveButton("Re-pair") { _, _ -> sync.resetIdentity() }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showAutoClose()
     }
 
     @Suppress("DEPRECATION")
@@ -528,7 +538,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showAutoClose()
     }
 
     private fun openOverlaySettings() {
