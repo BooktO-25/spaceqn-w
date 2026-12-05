@@ -148,6 +148,8 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
           ? Math.min(3600, Math.max(5, Math.round(Number(d.playerComeBackSeconds)))) : null,
         // App updates: on by default; "Install update now" from the CMS changes this id.
         autoUpdate: d.playerAutoUpdate !== false,
+        // Remote lock: menus open on the TV only until this time (ms). 0 = locked.
+        remoteUnlockUntil: Number.isFinite(Number(d.playerRemoteUnlockUntil)) ? Math.max(0, Math.round(Number(d.playerRemoteUnlockUntil))) : 0,
         updateCommandId: typeof d.playerUpdateCommandId === 'string' ? d.playerUpdateCommandId : '',
         // "Turn screen on/off" from the CMS: { id, action: 'WAKE' | 'SLEEP' }.
         powerCommandId: typeof d.playerPowerCommand?.id === 'string' ? d.playerPowerCommand.id : '',

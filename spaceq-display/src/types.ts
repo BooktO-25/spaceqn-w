@@ -187,6 +187,8 @@ export interface Device {
   playerComeBackSeconds?: number;
   /** App updates from GitHub builds. Absent = on. */
   playerAutoUpdate?: boolean;
+  /** Remote menus open until this time (ms); 0/absent = locked. */
+  playerRemoteUnlockUntil?: number;
   /** Changing this asks the TV to check and show the install prompt now. */
   playerUpdateCommandId?: string;
   /** "Turn screen on/off" sent from the CMS; the TV acknowledges it in playerPowerAck. */
