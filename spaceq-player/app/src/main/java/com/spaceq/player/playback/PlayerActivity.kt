@@ -373,6 +373,14 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             com.spaceq.player.service.PowerControl.wakeLocally(this)
             return true
         }
+        if (event.repeatCount == 0 && unlockSequence(keyCode)) return true
+        if (!remoteUnlocked()) {
+            // Locked (default): the remote opens nothing. Volume still reaches the TV.
+            return when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> super.onKeyDown(keyCode, event)
+                else -> true
+            }
+        }
         when (keyCode) {
             // Only a real, single press opens the menu: held keys auto-repeat and used to stack dialogs.
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO -> { if (event.repeatCount == 0) showStatus(); return true }
@@ -383,6 +391,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     }
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (!remoteUnlocked()) return true
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) { showStatus(); return true }
         return super.onKeyLongPress(keyCode, event)
     }
@@ -396,6 +405,35 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     }
 
     private var statusDialog: AlertDialog? = null
+
+    // ------------------------------------------------------------------ remote lock
+
+    /** Remote menus stay locked unless the CMS unlocked them, or the secret sequence was pressed. */
+    private var localUnlockUntil = 0L
+    private val recentKeys = ArrayDeque<Pair<Int, Long>>()
+    private val secret = intArrayOf(
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+    )
+
+    private fun remoteUnlocked(): Boolean =
+        SystemClock.elapsedRealtime() < localUnlockUntil ||
+            com.spaceq.player.core.TrustedClock.now() < (manifest?.remoteUnlockUntil ?: 0L)
+
+    /** Up Up Down Down Left Right Left Right within 15 s: unlock for 15 min and open the menu. */
+    private fun unlockSequence(keyCode: Int): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        recentKeys.addLast(keyCode to now)
+        while (recentKeys.size > secret.size) recentKeys.removeFirst()
+        if (recentKeys.size < secret.size || now - recentKeys.first().second > 15_000) return false
+        if (recentKeys.map { it.first } != secret.toList()) return false
+        recentKeys.clear()
+        localUnlockUntil = now + 15 * 60_000L
+        AppLog.i("Remote unlocked at the TV for 15 minutes")
+        runCatching { android.widget.Toast.makeText(this, "Remote unlocked for 15 minutes", android.widget.Toast.LENGTH_SHORT).show() }
+        showStatus()
+        return true
+    }
 
     /** Every popup closes by itself after 30 s with no remote input, so none stays on a live screen. */
     private fun AlertDialog.Builder.showAutoClose(): AlertDialog {

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { doc, updateDoc, deleteField } from 'firebase/firestore';
-import { Download, Power, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Download, Power, RotateCcw, ShieldAlert, ShieldCheck, Lock, Unlock } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { Device } from '../types';
 
@@ -121,6 +121,41 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
           "Turn off" stops content and blacks the screen with the backlight at minimum; if the TV supports it (and "Screen off from CMS" is allowed on the TV), it also goes into real standby.
           Any remote button or "Turn on" brings it back. "Turn on" can't power a TV with no electricity.
         </p>
+      </div>
+
+      <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
+        {(() => {
+          const until = Number(device.playerRemoteUnlockUntil || 0);
+          const open = until > Date.now();
+          return (
+            <>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  {open ? <Unlock className="w-4 h-4 text-amber-500" /> : <Lock className="w-4 h-4 text-indigo-500" />}
+                  <span className="text-sm font-semibold text-slate-900 dark:text-white">Remote lock</span>
+                  <span className="text-[11px] text-slate-500">
+                    {open ? `Unlocked until ${new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Locked: the remote can\'t open any menu'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {open ? (
+                    <button disabled={saving}
+                      onClick={() => save({ playerRemoteUnlockUntil: 0 }, 'Remote locked again.')}
+                      className="rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-white text-xs font-semibold px-3 py-1.5">Lock now</button>
+                  ) : (
+                    <button disabled={saving}
+                      onClick={() => save({ playerRemoteUnlockUntil: Date.now() + 15 * 60 * 1000 }, 'Remote unlocked for 15 minutes.')}
+                      className="rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5">Unlock for 15 min</button>
+                  )}
+                </div>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Locked by default, so no menu pops up at the venue. To unlock at the TV without the CMS, press on the remote:
+                Up, Up, Down, Down, Left, Right, Left, Right (within 15 seconds). It locks again by itself after 15 minutes.
+              </p>
+            </>
+          );
+        })()}
       </div>
 
       <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
