@@ -29,6 +29,8 @@ async function pushNow(deviceId: string, kind: 'power' | 'sync'): Promise<boolea
   }
 }
 
+const SHOW_SCREEN_POWER = false;
+
 export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) => {
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
@@ -94,6 +96,9 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
         </label>
       </div>
 
+      {/* Screen power controls hidden: TVs are switched on/off by smart plugs, and the CMS only
+          manages content. The TV app still supports the commands if this is ever turned back on. */}
+      {SHOW_SCREEN_POWER && (
       <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
@@ -122,6 +127,7 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
           Any remote button or "Turn on" brings it back. "Turn on" can't power a TV with no electricity.
         </p>
       </div>
+      )}
 
       <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-700">
         {(() => {
