@@ -16,7 +16,8 @@ import {
   Bell,
   BellOff,
   Rocket,
-  MessageSquareText
+  MessageSquareText,
+  Palette,
 } from 'lucide-react';
 import { roleLabel } from '../lib/permissions';
 
@@ -77,6 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const systemItems = [
     { id: 'player', label: 'Live Edge Player', icon: PlaySquare },
+    { id: 'themes', label: 'Themes', icon: Palette },
     ...(userProfile?.role === 'BUSINESS_OWNER' || userProfile?.role === 'SUPER_ADMIN'
       ? [{ id: 'cloudinary', label: 'Cloudinary Usage', icon: Cloud }]
       : []),

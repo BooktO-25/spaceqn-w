@@ -37,6 +37,8 @@ import { effectiveStatus, formatLastSeen } from './lib/deviceStatus';
 import { resolveAllPanePlaylistIds } from './lib/scheduling';
 import { getLayoutTemplate } from './data/layoutTemplates';
 import { can } from './lib/permissions';
+import { applyCmsTheme, savedThemeId } from './lib/cmsThemes';
+import { ThemesView } from './components/ThemesView';
 import { doc, getDoc, updateDoc, deleteField } from 'firebase/firestore';
 import { db } from './lib/firebase';
 
@@ -64,6 +66,13 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
 
   const [darkMode, setDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
+  // Dashboard colour theme (Themes tab). Saved per browser; the TV players never use it.
+  const [cmsTheme, setCmsTheme] = useState(savedThemeId);
+  useEffect(() => {
+    const undo = applyCmsTheme(cmsTheme);
+    if (cmsTheme !== 'default') setDarkMode(true);
+    return undo;
+  }, [cmsTheme]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Captured once, from the URL the app was first loaded with — survives the
@@ -722,6 +731,10 @@ function MainApplication({ isAdminEntrance = false }: { isAdminEntrance?: boolea
               locations={locations}
               darkMode={darkMode}
             />
+          )}
+
+          {activeTab === 'themes' && (
+            <ThemesView current={cmsTheme} onApply={setCmsTheme} />
           )}
 
           {activeTab === 'cloudinary' && (
