@@ -654,7 +654,7 @@ const TemplateLibrary: React.FC<{
     <div className={`rounded-2xl border p-3 ${darkMode ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-xs font-bold">More layouts (128 templates)</div>
+          <div className="text-xs font-bold">More layouts ({LAYOUT_TEMPLATES.length} templates)</div>
           {selected ? (
             <div className="text-[10px] text-slate-500 mt-0.5 truncate">Selected: <span className="font-semibold">{selected.name}</span> · {selected.zoneCount} zones</div>
           ) : (
