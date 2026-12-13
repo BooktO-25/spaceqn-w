@@ -1,5 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { uploadToCloudinary } from '../lib/cloudinary';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { Business, ContentItem, ContentType, TransitionEffect, PageContent, PageTemplateId, PAGE_THEMES } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/permissions';
@@ -14,6 +16,7 @@ import {
   FileText,
   Plus,
   Trash2,
+  RefreshCw,
   Tag,
   Clock,
   Eye,
@@ -123,6 +126,33 @@ export const ContentLibraryView: React.FC<ContentLibraryViewProps> = ({
   };
 
   const [previewItem, setPreviewItem] = useState<ContentItem | null>(null);
+
+  // Replace an ad's file in place (same item, same playlists): used to move files off Cloudinary.
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const [replacingId, setReplacingId] = useState<string | null>(null);
+  const [replacePct, setReplacePct] = useState(0);
+  const [replaceMsg, setReplaceMsg] = useState<{ id: string; text: string; ok: boolean } | null>(null);
+  const startReplace = (id: string) => { setReplaceMsg(null); setReplacingId(id); replaceInput.current?.click(); };
+  const onReplaceFile = async (file: File | undefined) => {
+    const id = replacingId;
+    if (replaceInput.current) replaceInput.current.value = '';
+    if (!file || !id) { setReplacingId(null); return; }
+    const item = contents.find(c => c.id === id);
+    const wantVideo = item?.type === 'VIDEO';
+    if (wantVideo ? !file.type.startsWith('video/') : !file.type.startsWith('image/')) {
+      setReplaceMsg({ id, text: `Choose ${wantVideo ? 'a video' : 'an image'} file.`, ok: false }); setReplacingId(null); return;
+    }
+    setReplacePct(0);
+    try {
+      const { url, bytes } = await uploadToCloudinary(file, setReplacePct);
+      await updateDoc(doc(db, 'contents', id), { url, fileSizeBytes: bytes, updatedAt: new Date().toISOString() });
+      setReplaceMsg({ id, text: 'File replaced. Screens download the new file within a few minutes.', ok: true });
+    } catch (e: any) {
+      setReplaceMsg({ id, text: e?.message || 'Replace failed.', ok: false });
+    } finally {
+      setReplacingId(null);
+    }
+  };
 
   const isUploadableType = type === 'IMAGE' || type === 'VIDEO';
 
@@ -359,6 +389,9 @@ export const ContentLibraryView: React.FC<ContentLibraryViewProps> = ({
               <div>
                 <h3 className="text-sm font-bold truncate">{item.title}</h3>
                 <div className="flex flex-wrap gap-1 mt-2">
+                  {replaceMsg?.id === item.id && (
+                    <span className={`w-full text-[11px] ${replaceMsg.ok ? 'text-emerald-500' : 'text-rose-500'}`}>{replaceMsg.text}</span>
+                  )}
                   {item.tags.map((tag, idx) => (
                     <span key={idx} className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
                       #{tag}
@@ -375,6 +408,17 @@ export const ContentLibraryView: React.FC<ContentLibraryViewProps> = ({
                   <Eye className="w-3.5 h-3.5" /> Preview Asset
                 </button>
 
+                {canManage && (item.type === 'VIDEO' || item.type === 'IMAGE') && (
+                <button
+                  onClick={() => startReplace(item.id)}
+                  disabled={!!replacingId}
+                  title="Replace file (keeps this ad in all its playlists)"
+                  className="ml-auto mr-1 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-500/10 text-slate-400 hover:text-indigo-400 disabled:opacity-40 transition-colors text-[11px] font-medium"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${replacingId === item.id ? 'animate-spin' : ''}`} />
+                  {replacingId === item.id ? `${replacePct}%` : 'Replace'}
+                </button>
+                )}
                 {canManage && (
                 <button
                   onClick={() => onDeleteContent(item.id)}
@@ -388,6 +432,8 @@ export const ContentLibraryView: React.FC<ContentLibraryViewProps> = ({
           </div>
         ))}
       </div>
+
+      <input ref={replaceInput} type="file" accept="video/*,image/*" className="hidden" onChange={e => onReplaceFile(e.target.files?.[0])} />
 
       {/* Add Content Modal */}
       {showAddModal && (
