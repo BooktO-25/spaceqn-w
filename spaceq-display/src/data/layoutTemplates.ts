@@ -109,6 +109,21 @@ while (templates.length < 128) {
   add(`Flexible Layout ${n}`, n % 3 === 0 ? 'Mosaic' : 'Featured', cols, rows, uniqueGrid(cols, rows), 'Flexible multi-zone layout template.');
 }
 
-export const LAYOUT_TEMPLATES = templates.slice(0, 128);
+// Ad screen + info strip layouts (drawn by Surya). Fixed ids, listed first in the picker.
+const stripLayouts: LayoutTemplate[] = [
+  {
+    id: 'tpl-vertical-main-bottom-strip', name: 'Vertical: Main + Bottom Strip', category: 'Split',
+    columns: 1, rows: 5, areas: ['z1', 'z1', 'z1', 'z1', 'z2'], zoneCount: 2,
+    description: 'Portrait screen: big zone on top (80%), a strip along the bottom (20%).',
+  },
+  {
+    id: 'tpl-horizontal-side-strip-main', name: 'Horizontal: Side Strip + Main', category: 'Split',
+    columns: 5, rows: 1, areas: ['z1 z2 z2 z2 z2'], zoneCount: 2,
+    description: 'Landscape screen: a narrow strip on the left (20%), the main zone on the right (80%).',
+  },
+];
+
+// Existing ids (tpl-1 … tpl-128) are unchanged; screens already using them are unaffected.
+export const LAYOUT_TEMPLATES = [...stripLayouts, ...templates.slice(0, 128)];
 export const LAYOUT_TEMPLATE_CATEGORIES: LayoutTemplateCategory[] = ['Featured', 'Grid', 'Mosaic', 'Editorial', 'Split'];
 export const getLayoutTemplate = (id?: string) => LAYOUT_TEMPLATES.find(t => t.id === id);
