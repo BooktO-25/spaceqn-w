@@ -18,7 +18,7 @@ const listeners = new Set<(p: Payload) => void>();
 window.__spaceqOverlay = raw => {
   try {
     const p = (typeof raw === 'string' ? JSON.parse(raw) : raw) || {};
-    latest = { scrolling: p.scrolling || null, frame: p.frame || null, cube: p.cube || null, mascot: p.mascot || null, qr: p.qr || null, qrUrl: typeof p.qrUrl === 'string' ? p.qrUrl : '' };
+    latest = { scrolling: p.scrolling || null, frame: p.frame || null, cube: p.cube || null, mascot: p.mascot || null, qr: p.qr || null, footer: p.footer || null, qrUrl: typeof p.qrUrl === 'string' ? p.qrUrl : '' };
     listeners.forEach(l => l(latest));
   } catch { /* keep the last good overlays */ }
 };

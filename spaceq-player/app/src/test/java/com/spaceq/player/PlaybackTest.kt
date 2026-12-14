@@ -131,5 +131,8 @@ class PlaybackTest {
         val off = Manifest.parse("""{"device":{"id":"1"},"playlists":[],"contents":[],
           "overlays":{"scrolling":null,"frame":null,"cube":null,"mascot":null,"qr":null,"qrUrl":""}}""")
         assertEquals(false, off.hasOverlays)
+        val footer = Manifest.parse("""{"device":{"id":"1"},"playlists":[],"contents":[],
+          "overlays":{"scrolling":null,"footer":{"enabled":true},"qrUrl":""}}""")
+        assertEquals(true, footer.hasOverlays)
     }
 }
