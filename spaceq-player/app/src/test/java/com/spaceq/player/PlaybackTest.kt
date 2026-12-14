@@ -135,4 +135,24 @@ class PlaybackTest {
           "overlays":{"scrolling":null,"footer":{"enabled":true},"qrUrl":""}}""")
         assertEquals(true, footer.hasOverlays)
     }
+
+    @Test fun zonesKeepTheirOwnPlaylists() {
+        val m = Manifest.parse("""{"device":{"id":"1"},"assignedPlaylistIds":["main"],"defaultPlaylistId":"main",
+          "broadcast":{"playlistId":"main"},
+          "playlists":[{"id":"main","items":[{"id":"a","contentId":"c1"}]},{"id":"strip","items":[{"id":"b","contentId":"c2"}]}],
+          "contents":[{"id":"c1","type":"IMAGE","url":"u1"},{"id":"c2","type":"IMAGE","url":"u2"}],
+          "zones":[{"index":0,"x":0,"y":0,"w":1,"h":0.8,"assignedPlaylistIds":["main"],"defaultPlaylistId":"main"},
+                   {"index":1,"x":0,"y":0.8,"w":1,"h":0.2,"assignedPlaylistIds":["strip"],"defaultPlaylistId":"strip"}]}""")
+        assertEquals(2, m.zones.size)
+        val z0 = m.forZone(0); val z1 = m.forZone(1)
+        assertEquals(listOf("main"), z0.playlists.map { it.id })
+        assertEquals(listOf("strip"), z1.playlists.map { it.id })
+        assertEquals(null, z1.broadcast)
+        val e = com.spaceq.player.playback.PlaybackEngine { true }
+        val next = e.next(z1, 0L, 0L)
+        assert(next is com.spaceq.player.playback.Next.Play && next.slot.content.id == "c2")
+        // No zones: unchanged.
+        val single = Manifest.parse("""{"device":{"id":"1"},"playlists":[],"contents":[],"zones":[]}""")
+        assertEquals(single, single.forZone(0))
+    }
 }

@@ -48,6 +48,8 @@ class Stage(
     private val container: FrameLayout,
     private val baseUrl: () -> String,
     private val callbacks: Callbacks,
+    /** Extra zones of a split layout skip the page/website views unless they need them (memory). */
+    withWeb: Boolean = true,
 ) {
     interface Callbacks {
         /** The slot is now visible. */
@@ -59,6 +61,8 @@ class Stage(
     }
 
     private val main = Handler(Looper.getMainLooper())
+    /** Per instance: with several zones, each stage must cancel only its own timeouts. */
+    private val TIMEOUT = Any()
     private val decoder = Executors.newSingleThreadExecutor()
 
     private val player: ExoPlayer = ExoPlayer.Builder(activity).build().apply {
@@ -80,8 +84,8 @@ class Stage(
     var stageRotation: Int = 0
     private val imageA = newImageView()
     private val imageB = newImageView()
-    private val templateWeb: WebView? = newWebView(template = true)
-    private val siteWeb: WebView? = newWebView(template = false)
+    private val templateWeb: WebView? = if (withWeb) newWebView(template = true) else null
+    private val siteWeb: WebView? = if (withWeb) newWebView(template = false) else null
 
     private val layers: List<View> = listOfNotNull(surfaceVideo, textureVideo, templateWeb, siteWeb, imageA, imageB)
     private fun isVideo(v: View?) = v === surfaceVideo || v === textureVideo
@@ -377,7 +381,6 @@ class Stage(
     }
 
     private companion object {
-        val TIMEOUT = Any()
         const val FADE_MS = 450L
     }
 }
