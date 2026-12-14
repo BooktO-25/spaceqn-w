@@ -37,6 +37,12 @@ data class Manifest(
     fun playlist(id: String?): Playlist? = playlists.firstOrNull { it.id == id }
 
     /**
+     * Split layouts: videos play only in the largest zone. Most TVs have one video decoder;
+     * two videos at once makes both stutter and freeze. Other zones show images and pages.
+     */
+    val videoZoneIndex: Int get() = zones.maxByOrNull { it.w * it.h }?.index ?: 0
+
+    /**
      * The manifest as one zone sees it: that zone's playlists only (so a zone never falls back
      * to another zone's content). A live broadcast applies to zone 1, the main zone.
      * Without zones the manifest is returned unchanged.
