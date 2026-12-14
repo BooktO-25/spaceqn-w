@@ -63,7 +63,8 @@ data class Manifest(
                 contents = contents,
                 overlaysJson = o.optJSONObject("overlays")?.toString() ?: "{}",
                 hasOverlays = o.optJSONObject("overlays")?.let { ov ->
-                    listOf("scrolling", "frame", "cube", "mascot", "qr").any { k -> ov.optJSONObject(k) != null }
+                    // Any overlay the CMS sends (ticker, frame, cube, mascot, QR, footer band, future ones).
+                    ov.keys().asSequence().any { k -> ov.optJSONObject(k) != null }
                 } ?: false,
                 raw = raw,
             )

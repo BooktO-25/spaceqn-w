@@ -1,13 +1,14 @@
 import React from 'react';
 import { QrDisplayOverlay } from './QrDisplayOverlay';
+import { FooterBand } from './FooterBand';
 
 /**
  * Feature Editor overlays (scrolling ticker, frame, cube, mascot, QR), drawn on top of
  * the content. Shared by the web player (/tv, dashboard preview) and the native
  * SpaceQ Player, which shows them in a transparent WebView (/player-overlay).
  */
-export interface OverlayConfigs { scrolling: any; frame: any; cube: any; mascot: any; qr: any }
-export const NO_OVERLAYS: OverlayConfigs = { scrolling: null, frame: null, cube: null, mascot: null, qr: null };
+export interface OverlayConfigs { scrolling: any; frame: any; cube: any; mascot: any; qr: any; footer?: any }
+export const NO_OVERLAYS: OverlayConfigs = { scrolling: null, frame: null, cube: null, mascot: null, qr: null, footer: null };
 
 /** Same rules as before: GLOBAL wins while enabled; otherwise a feature's selected devices. */
 export function pickOverlayConfigs(globalConfig: any, deviceConfig: any, deviceId: string): OverlayConfigs {
@@ -15,7 +16,7 @@ export function pickOverlayConfigs(globalConfig: any, deviceConfig: any, deviceI
   const selectedForThisDevice = Array.isArray(deviceConfig?.deviceIds) && deviceConfig.deviceIds.includes(deviceId);
   const activeConfig = globalIsActive ? globalConfig : selectedForThisDevice ? deviceConfig : null;
   const scrolling = activeConfig?.enabled && typeof activeConfig.message === 'string' && activeConfig.message.trim() ? activeConfig : null;
-  const pick = (key: 'frame' | 'cube' | 'mascot') => {
+  const pick = (key: 'frame' | 'cube' | 'mascot' | 'footer') => {
     const selected = Array.isArray(deviceConfig?.[key]?.deviceIds) && deviceConfig[key].deviceIds.includes(deviceId) ? deviceConfig[key] : null;
     const g = globalConfig?.[key];
     const active = g?.enabled ? g : selected;
@@ -25,7 +26,7 @@ export function pickOverlayConfigs(globalConfig: any, deviceConfig: any, deviceI
   const globalQr = globalConfig?.qr;
   const useDeviceQr = !globalQr?.enabled && !!selectedQr?.enabled;
   const activeQr = globalQr?.enabled ? globalQr : selectedQr;
-  return { scrolling, frame: pick('frame'), cube: pick('cube'), mascot: pick('mascot'), qr: activeQr?.enabled ? { ...activeQr, deviceScope: useDeviceQr } : null };
+  return { scrolling, frame: pick('frame'), cube: pick('cube'), mascot: pick('mascot'), footer: pick('footer'), qr: activeQr?.enabled ? { ...activeQr, deviceScope: useDeviceQr } : null };
 }
 
 export const FeatureOverlays: React.FC<{ configs: OverlayConfigs; qrUrl: string; stageSize: { width: number; height: number } }> = ({ configs, qrUrl, stageSize }) => {
@@ -36,6 +37,7 @@ export const FeatureOverlays: React.FC<{ configs: OverlayConfigs; qrUrl: string;
   const qrConfig = configs.qr;
   return (
       <>
+        {configs.footer?.enabled && <FooterBand config={configs.footer} stageSize={stageSize} />}
         {frameConfig?.enabled && (
           <>
             {frameConfig.mode === 'UPLOAD' && frameConfig.imageUrl && (

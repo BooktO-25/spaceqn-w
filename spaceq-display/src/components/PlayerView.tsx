@@ -57,6 +57,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   const [cubeConfig, setCubeConfig] = useState<any>(null);
   const [mascotConfig, setMascotConfig] = useState<any>(null);
   const [qrConfig, setQrConfig] = useState<any>(null);
+  const [footerConfig, setFooterConfig] = useState<any>(null);
 
   // Shared ticker subscription: this component powers both the dashboard
   // live preview and the physical kiosk display.
@@ -68,6 +69,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
     setCubeConfig(null);
     setMascotConfig(null);
     setQrConfig(null);
+    setFooterConfig(null);
     if (!device.businessId) return;
 
     const globalRef = doc(db, 'scrollingMessages', device.businessId);
@@ -87,6 +89,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
       setCubeConfig(o.cube);
       setMascotConfig(o.mascot);
       setQrConfig(o.qr);
+      setFooterConfig(o.footer);
     };
 
     const stopGlobal = onSnapshot(
@@ -397,7 +400,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
         )}
         </div>
         <FeatureOverlays
-          configs={{ scrolling: scrollingConfig, frame: frameConfig, cube: cubeConfig, mascot: mascotConfig, qr: qrConfig }}
+          configs={{ scrolling: scrollingConfig, frame: frameConfig, cube: cubeConfig, mascot: mascotConfig, qr: qrConfig, footer: footerConfig }}
           stageSize={stageSize}
           qrUrl={(() => {
             if (!qrConfig?.enabled) return '';
