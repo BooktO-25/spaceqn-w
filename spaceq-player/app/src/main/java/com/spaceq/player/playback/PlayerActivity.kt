@@ -59,6 +59,8 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     private lateinit var mainZone: FrameLayout
     private val subZones = mutableListOf<SubZone>()
     private var zoneKey = ""
+    /** False when a bigger zone plays the videos (zone 1 then shows images and pages). */
+    private var mainZoneVideos = true
     private lateinit var overlays: OverlayLayer
     private lateinit var overlay: FrameLayout
     private lateinit var pairing: PairingScreen
@@ -187,7 +189,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             is ScreenMode.Playing -> {
                 pairing.visibility = View.GONE
                 // Only before the very first picture: after that the last frame always stays up.
-                if (!stage.hasPicture) {
+                if (!stage.hasPicture && subZones.none { it.hasPicture }) {
                     val detail = if (st.assetsTotal > 0) "Downloading content: ${st.assetsReady} of ${st.assetsTotal} ready" else "No content assigned to this display yet"
                     idle.bind(st.deviceName.ifBlank { "SpaceQ Display" }, detail)
                     idle.visibility = View.VISIBLE
@@ -207,7 +209,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             val zm = m!!.forZone(z.index)
             val web = zm.playlists.any { p -> p.items.any { i -> zm.contents[i.contentId]?.type.let { it == ContentType.TEMPLATE || it == ContentType.WEBSITE || it == ContentType.YOUTUBE } } }
             "${z.index}:${z.x},${z.y},${z.w},${z.h}:$web"
-        }
+        } + (if (list.isNotEmpty()) "|video=${m!!.videoZoneIndex}" else "")
         if (key != zoneKey) {
             zoneKey = key
             subZones.forEach { it.release(); zones.removeView(it.container) }
@@ -220,10 +222,11 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 zones.addView(box)
                 rects += RectF(z.x, z.y, z.x + z.w, z.y + z.h)
                 val needsWeb = key.split("|").firstOrNull { it.startsWith("${z.index}:") }?.endsWith(":true") == true
-                subZones += SubZone(this, z.index, box, { Config.baseUrl(this) }, sync, needsWeb)
+                subZones += SubZone(this, z.index, box, { Config.baseUrl(this) }, sync, needsWeb, allowVideo = z.index == m!!.videoZoneIndex)
             }
             zones.setRects(rects)
-            if (list.isNotEmpty()) AppLog.i("Split layout: ${list.size} zones")
+            mainZoneVideos = list.isEmpty() || m?.videoZoneIndex == 0
+            if (list.isNotEmpty()) AppLog.i("Split layout: ${list.size} zones; videos play in zone ${m!!.videoZoneIndex + 1}, other zones show images and pages")
         }
         if (m != null) subZones.forEach { sz ->
             sz.rotation = m.rotation
@@ -335,7 +338,8 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     }
 
     private fun isPlayable(c: Content): Boolean = when (c.type) {
-        ContentType.IMAGE, ContentType.VIDEO -> sync.media.isReady(c)
+        ContentType.IMAGE -> sync.media.isReady(c)
+        ContentType.VIDEO -> mainZoneVideos && sync.media.isReady(c)
         ContentType.TEMPLATE -> c.pageContentJson != null && stage.canShowTemplates
         ContentType.WEBSITE, ContentType.YOUTUBE -> stage.canShowWeb && sync.isOnline()
         ContentType.UNKNOWN -> false
@@ -355,6 +359,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             if (!overdue || PlayerHub.sleeping.value) PlayerHub.beat()
             stage.maintain()
             subZones.forEach { it.tick() }
+            if (idle.visibility == View.VISIBLE && subZones.any { it.hasPicture }) refreshOverlays()
             sync.tick()
             if (!PlayerHub.sleeping.value && mode is ScreenMode.Playing && current == null && pendingSlot == null && !handler.hasCallbacksCompat()) playNext()
             handler.postDelayed(this, 5_000)

@@ -947,6 +947,10 @@ const EditDeviceLayoutModal: React.FC<{
               onSelect={handleTemplateSelect}
             />
           </div>
+          <p className="mt-2 text-[11px] text-amber-500">
+            On the SpaceQ TV app, videos play in the largest zone only (most TVs can decode one video at a time).
+            Give the other zones images, text or pages.
+          </p>
         </div>
 
         {layoutMode === 'SINGLE' ? (

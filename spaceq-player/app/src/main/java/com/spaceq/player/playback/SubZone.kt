@@ -30,6 +30,8 @@ class SubZone(
     baseUrl: () -> String,
     private val sync: SyncEngine,
     withWeb: Boolean,
+    /** Only the largest zone plays videos (see Manifest.videoZoneIndex). */
+    allowVideo: Boolean,
 ) : Stage.Callbacks {
     private val handler = Handler(Looper.getMainLooper())
     private val stage = Stage(activity, container, baseUrl, this, withWeb)
@@ -42,9 +44,11 @@ class SubZone(
     private var pendingSince = 0L
     private var failures = 0
     private var videoFailures = 0
-    private var videosOff = false
+    private var videosOff = !allowVideo
     private var paused = false
     private val advance = Runnable { playNext() }
+
+    val hasPicture: Boolean get() = stage.hasPicture
 
     var rotation: Int
         get() = stage.stageRotation

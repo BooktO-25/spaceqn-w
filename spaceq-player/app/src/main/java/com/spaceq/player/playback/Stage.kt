@@ -24,6 +24,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -65,7 +66,11 @@ class Stage(
     private val TIMEOUT = Any()
     private val decoder = Executors.newSingleThreadExecutor()
 
-    private val player: ExoPlayer = ExoPlayer.Builder(activity).build().apply {
+    // Files are local, so a small buffer is plenty; the default (up to 50 s) wastes RAM on TVs,
+    // and with split layouts there is one player per zone.
+    private val player: ExoPlayer = ExoPlayer.Builder(activity)
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(3_000, 10_000, 1_000, 2_000).build())
+        .build().apply {
         volume = 0f // signage default: silent, like the web player
         playWhenReady = true
     }
@@ -153,8 +158,9 @@ class Stage(
     private fun showImage(slot: Slot, file: File?, t: Int) {
         if (file == null) { callbacks.onFailed(slot, "image not downloaded", false); return }
         val target = if (front === imageA) imageB else imageA
-        val w = container.width.coerceAtLeast(1280)
-        val h = container.height.coerceAtLeast(720)
+        // Decode at the zone's own size (a strip needs far less memory than full screen).
+        val w = container.width.coerceAtLeast(320)
+        val h = container.height.coerceAtLeast(180)
         decoder.execute {
             val bmp = try { decodeSampled(file, w, h) } catch (oom: OutOfMemoryError) { System.gc(); null } catch (_: Throwable) { null }
             main.post {
