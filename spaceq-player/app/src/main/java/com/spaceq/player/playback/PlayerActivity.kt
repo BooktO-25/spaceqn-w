@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -53,6 +54,11 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     private val sync get() = App.sync
 
     private lateinit var rotated: RotatedStage
+    /** Split layouts: zone 1 is [stage]; zones 2+ are [subZones]. */
+    private lateinit var zones: ZoneLayout
+    private lateinit var mainZone: FrameLayout
+    private val subZones = mutableListOf<SubZone>()
+    private var zoneKey = ""
     private lateinit var overlays: OverlayLayer
     private lateinit var overlay: FrameLayout
     private lateinit var pairing: PairingScreen
@@ -104,7 +110,10 @@ class PlayerActivity : Activity(), Stage.Callbacks {
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         rotated = RotatedStage(this)
-        val content = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val content = ZoneLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        zones = content
+        mainZone = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        content.addView(mainZone)
         overlay = FrameLayout(this)
         pairing = PairingScreen(this).apply { visibility = View.GONE }
         idle = IdleScreen(this).apply { visibility = View.GONE }
@@ -121,7 +130,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         root.addView(sleepCover, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
-        stage = Stage(this, content, { Config.baseUrl(this) }, this)
+        stage = Stage(this, mainZone, { Config.baseUrl(this) }, this)
         applyWake(intent)
         PlayerService.start(this)
 
@@ -138,7 +147,9 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         mode = m
         when (m) {
             is ScreenMode.Playing -> {
-                manifest = m.manifest
+                // Zone 1 plays its own playlists; the other zones get theirs below.
+                manifest = if (m.manifest.zones.isEmpty()) m.manifest else m.manifest.forZone(0)
+                applyZones(m.manifest)
                 rotated.rotationDegrees = m.manifest.rotation
                 stage.stageRotation = m.manifest.rotation
                 overlays.update(m.manifest.overlaysJson, m.manifest.hasOverlays)
@@ -151,6 +162,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 pendingSlot = null
                 handler.removeCallbacks(advance)
                 manifest = null
+                applyZones(null)
                 rotated.rotationDegrees = 0
                 overlays.update("{}", false)
             }
@@ -186,6 +198,40 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         }
     }
 
+    // ------------------------------------------------------------------ split-screen zones
+
+    /** Builds (or updates) the zones of a split layout. Zones are rebuilt only when the layout changes. */
+    private fun applyZones(m: Manifest?) {
+        val list = m?.zones.orEmpty()
+        val key = list.joinToString("|") { z ->
+            val zm = m!!.forZone(z.index)
+            val web = zm.playlists.any { p -> p.items.any { i -> zm.contents[i.contentId]?.type.let { it == ContentType.TEMPLATE || it == ContentType.WEBSITE || it == ContentType.YOUTUBE } } }
+            "${z.index}:${z.x},${z.y},${z.w},${z.h}:$web"
+        }
+        if (key != zoneKey) {
+            zoneKey = key
+            subZones.forEach { it.release(); zones.removeView(it.container) }
+            subZones.clear()
+            val rects = mutableListOf<RectF>()
+            val z0 = list.firstOrNull { it.index == 0 }
+            rects += if (z0 != null) RectF(z0.x, z0.y, z0.x + z0.w, z0.y + z0.h) else RectF(0f, 0f, 1f, 1f)
+            for (z in list.filter { it.index != 0 }) {
+                val box = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+                zones.addView(box)
+                rects += RectF(z.x, z.y, z.x + z.w, z.y + z.h)
+                val needsWeb = key.split("|").firstOrNull { it.startsWith("${z.index}:") }?.endsWith(":true") == true
+                subZones += SubZone(this, z.index, box, { Config.baseUrl(this) }, sync, needsWeb)
+            }
+            zones.setRects(rects)
+            if (list.isNotEmpty()) AppLog.i("Split layout: ${list.size} zones")
+        }
+        if (m != null) subZones.forEach { sz ->
+            sz.rotation = m.rotation
+            sz.update(m.forZone(sz.index))
+            if (PlayerHub.sleeping.value) sz.pause()
+        }
+    }
+
     // ------------------------------------------------------------------ the loop
 
     private fun kick() = handler.post { if (current == null && pendingSlot == null) playNext() }
@@ -198,6 +244,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             current = null
             pendingSlot = null
             stage.pause()
+            subZones.forEach { it.pause() }
             sleepCover.visibility = View.VISIBLE
             sleepCover.bringToFront()
             lp.screenBrightness = 0f // backlight to minimum where the TV allows it
@@ -207,6 +254,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             stage.resume()
+            subZones.forEach { it.resume() }
             if (mode is ScreenMode.Playing) kick()
         }
         window.attributes = lp
@@ -306,6 +354,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             }
             if (!overdue || PlayerHub.sleeping.value) PlayerHub.beat()
             stage.maintain()
+            subZones.forEach { it.tick() }
             sync.tick()
             if (!PlayerHub.sleeping.value && mode is ScreenMode.Playing && current == null && pendingSlot == null && !handler.hasCallbacksCompat()) playNext()
             handler.postDelayed(this, 5_000)
@@ -337,6 +386,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         stage.release()
+        subZones.forEach { it.release() }
         overlays.release()
         super.onDestroy()
     }

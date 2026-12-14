@@ -4,6 +4,7 @@ import { decodeFields, docIdFromName } from '../_lib/firestoreValues.js';
 import { authenticatePlayer, header, rejectAuth, RequestLike, ResponseLike } from '../_lib/playerAuth.js';
 import { toYouTubeEmbedUrl } from '../_lib/youtubeEmbed.js';
 import { pickOverlayConfigs } from '../_lib/overlays.js';
+import { zoneRects } from '../_lib/zones.js';
 
 /**
  * GET /api/player/manifest
@@ -63,7 +64,15 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     const bo = d.broadcastOverride && typeof d.broadcastOverride.playlistId === 'string' ? d.broadcastOverride : null;
     const broadcast = bo ? { playlistId: bo.playlistId as string, expiresAt: typeof bo.expiresAt === 'string' ? bo.expiresAt : null } : null;
 
-    const playlistIds = Array.from(new Set([...assigned, ...(broadcast ? [broadcast.playlistId] : [])])).slice(0, 50);
+    // Split layouts: every zone's area and playlists (players from v1.2.36 draw them all;
+    // older players keep using the top-level zone-1 fields above).
+    const zoneList = zoneRects(d).map(r => {
+      const z = Array.isArray(d.zones) ? d.zones[r.index] || {} : {};
+      const zAssigned = ids(z.assignedPlaylistIds).length ? ids(z.assignedPlaylistIds) : ids([z.defaultPlaylistId]);
+      return { ...r, assignedPlaylistIds: zAssigned, defaultPlaylistId: typeof z.defaultPlaylistId === 'string' && z.defaultPlaylistId ? z.defaultPlaylistId : null };
+    });
+
+    const playlistIds = Array.from(new Set([...assigned, ...(broadcast ? [broadcast.playlistId] : []), ...zoneList.flatMap(z => z.assignedPlaylistIds)])).slice(0, 50);
     // Feature Editor overlays (ticker, frame, cube, mascot, QR) for this screen.
     const overlayDocs = await batchGetDocs([`scrollingMessages/${businessId}`, `scrollingMessages/${businessId}_devices`]);
     const overlays = pickOverlayConfigs(
@@ -161,6 +170,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       playlists,
       contents,
       overlays: { ...overlays, qrUrl },
+      zones: zoneList.length > 1 ? zoneList : [],
     };
 
     const body = JSON.stringify(manifest);

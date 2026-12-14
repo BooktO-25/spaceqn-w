@@ -30,9 +30,28 @@ data class Manifest(
     /** Feature Editor overlays as JSON for /player-overlay; hasOverlays = at least one is on. */
     val overlaysJson: String,
     val hasOverlays: Boolean,
+    /** Split layouts: every region of the screen (empty = one full-screen pane). */
+    val zones: List<Zone> = emptyList(),
     val raw: String,
 ) {
     fun playlist(id: String?): Playlist? = playlists.firstOrNull { it.id == id }
+
+    /**
+     * The manifest as one zone sees it: that zone's playlists only (so a zone never falls back
+     * to another zone's content). A live broadcast applies to zone 1, the main zone.
+     * Without zones the manifest is returned unchanged.
+     */
+    fun forZone(index: Int): Manifest {
+        val z = zones.firstOrNull { it.index == index } ?: return this
+        val ids = z.assignedPlaylistIds.toSet() + setOfNotNull(z.defaultPlaylistId) +
+            (if (index == 0 && broadcast != null) setOf(broadcast.playlistId) else emptySet())
+        return copy(
+            defaultPlaylistId = z.defaultPlaylistId,
+            assignedPlaylistIds = z.assignedPlaylistIds,
+            broadcast = if (index == 0) broadcast else null,
+            playlists = playlists.filter { it.id in ids },
+        )
+    }
 
     companion object {
         fun parse(raw: String): Manifest {
@@ -66,7 +85,30 @@ data class Manifest(
                     // Any overlay the CMS sends (ticker, frame, cube, mascot, QR, footer band, future ones).
                     ov.keys().asSequence().any { k -> ov.optJSONObject(k) != null }
                 } ?: false,
+                zones = o.optJSONArray("zones").objects().mapNotNull(Zone::parse).sortedBy { it.index }.takeIf { it.size > 1 } ?: emptyList(),
                 raw = raw,
+            )
+        }
+    }
+}
+
+/** A screen region in fractions of the (rotated) screen, with its own playlists. */
+data class Zone(
+    val index: Int,
+    val x: Float, val y: Float, val w: Float, val h: Float,
+    val assignedPlaylistIds: List<String>,
+    val defaultPlaylistId: String?,
+) {
+    companion object {
+        fun parse(o: JSONObject): Zone? {
+            val w = o.optDouble("w", 0.0).toFloat(); val h = o.optDouble("h", 0.0).toFloat()
+            if (!(w > 0.01f && h > 0.01f)) return null
+            return Zone(
+                index = o.optInt("index", 0).coerceAtLeast(0),
+                x = o.optDouble("x", 0.0).toFloat().coerceIn(0f, 1f), y = o.optDouble("y", 0.0).toFloat().coerceIn(0f, 1f),
+                w = w.coerceAtMost(1f), h = h.coerceAtMost(1f),
+                assignedPlaylistIds = o.optJSONArray("assignedPlaylistIds").strings(),
+                defaultPlaylistId = o.optStringOrNull("defaultPlaylistId"),
             )
         }
     }
