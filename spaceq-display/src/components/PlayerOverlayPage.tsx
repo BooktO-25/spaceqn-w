@@ -9,7 +9,11 @@ import { FeatureOverlays, NO_OVERLAYS, OverlayConfigs } from './FeatureOverlays'
  */
 type Payload = OverlayConfigs & { qrUrl?: string };
 declare global {
-  interface Window { __spaceqOverlay?: (raw: Payload | string | null) => void }
+  interface Window {
+    __spaceqOverlay?: (raw: Payload | string | null) => void;
+    /** Native player bridge (SpaceQ Player v1.2.40+). */
+    SpaceQOverlay?: { squeeze?: (x: number, y: number, w: number, h: number) => void; bandPlayed?: (contentId: string, title: string, ms: number) => void };
+  }
 }
 
 // Defined at load (not in an effect) so the app can call it the moment the page finishes loading.
@@ -18,7 +22,7 @@ const listeners = new Set<(p: Payload) => void>();
 window.__spaceqOverlay = raw => {
   try {
     const p = (typeof raw === 'string' ? JSON.parse(raw) : raw) || {};
-    latest = { scrolling: p.scrolling || null, frame: p.frame || null, cube: p.cube || null, mascot: p.mascot || null, qr: p.qr || null, footer: p.footer || null, qrUrl: typeof p.qrUrl === 'string' ? p.qrUrl : '' };
+    latest = { scrolling: p.scrolling || null, frame: p.frame || null, cube: p.cube || null, mascot: p.mascot || null, qr: p.qr || null, footer: p.footer || null, squeeze: p.squeeze || null, qrUrl: typeof p.qrUrl === 'string' ? p.qrUrl : '' };
     listeners.forEach(l => l(latest));
   } catch { /* keep the last good overlays */ }
 };
@@ -41,7 +45,9 @@ export const PlayerOverlayPage: React.FC = () => {
 
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none', color: '#fff' }}>
-      <FeatureOverlays configs={payload} qrUrl={payload.qrUrl || ''} stageSize={size} />
+      <FeatureOverlays configs={payload} qrUrl={payload.qrUrl || ''} stageSize={size}
+        onSqueeze={r => { try { r ? window.SpaceQOverlay?.squeeze?.(r.x, r.y, r.w, r.h) : window.SpaceQOverlay?.squeeze?.(0, 0, 1, 1); } catch { /* old player */ } }}
+        onBandPlayed={(it, ms) => { if (it.contentId) try { window.SpaceQOverlay?.bandPlayed?.(it.contentId, it.title || '', ms); } catch { /* old player */ } }} />
     </div>
   );
 };
