@@ -58,6 +58,9 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   const [mascotConfig, setMascotConfig] = useState<any>(null);
   const [qrConfig, setQrConfig] = useState<any>(null);
   const [footerConfig, setFooterConfig] = useState<any>(null);
+  const [squeezeConfig, setSqueezeConfig] = useState<any>(null);
+  // Squeeze Band: where the content sits while the band shows (null = full screen).
+  const [squeezeRect, setSqueezeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
   // Shared ticker subscription: this component powers both the dashboard
   // live preview and the physical kiosk display.
@@ -70,6 +73,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
     setMascotConfig(null);
     setQrConfig(null);
     setFooterConfig(null);
+    setSqueezeConfig(null);
     if (!device.businessId) return;
 
     const globalRef = doc(db, 'scrollingMessages', device.businessId);
@@ -90,6 +94,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
       setMascotConfig(o.mascot);
       setQrConfig(o.qr);
       setFooterConfig(o.footer);
+      setSqueezeConfig(o.squeeze);
     };
 
     const stopGlobal = onSnapshot(
@@ -280,6 +285,12 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
             well-known source of content silently collapsing to invisible
             in real browsers even when it looks fine in a quick check. */}
         <div
+          className="absolute"
+          style={squeezeConfig?.enabled && squeezeRect
+            ? { left: `${squeezeRect.x * 100}%`, top: `${squeezeRect.y * 100}%`, width: `${squeezeRect.w * 100}%`, height: `${squeezeRect.h * 100}%`, transition: 'all .6s ease' }
+            : { left: 0, top: 0, width: '100%', height: '100%', transition: 'all .6s ease' }}
+        >
+        <div
           className="absolute origin-center"
           style={
             device.rotation === 90 || device.rotation === 270
@@ -399,8 +410,11 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
           )
         )}
         </div>
+        </div>
         <FeatureOverlays
-          configs={{ scrolling: scrollingConfig, frame: frameConfig, cube: cubeConfig, mascot: mascotConfig, qr: qrConfig, footer: footerConfig }}
+          configs={{ scrolling: scrollingConfig, frame: frameConfig, cube: cubeConfig, mascot: mascotConfig, qr: qrConfig, footer: footerConfig, squeeze: squeezeConfig }}
+          onSqueeze={setSqueezeRect}
+          onBandPlayed={(it, ms) => { if (it.contentId) onAssetPlay?.({ contentId: it.contentId, title: it.title || '', durationSeconds: Math.round(ms / 1000) }); }}
           stageSize={stageSize}
           qrUrl={(() => {
             if (!qrConfig?.enabled) return '';

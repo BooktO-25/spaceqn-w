@@ -22,7 +22,14 @@ import org.json.JSONObject
  * player uses, so what you design in the CMS looks the same on the TV. Settings come from
  * the manifest; the WebView is only created and shown while a screen has overlays turned on.
  */
-class OverlayLayer(private val activity: Activity, private val baseUrl: () -> String) {
+class OverlayLayer(
+    private val activity: Activity,
+    private val baseUrl: () -> String,
+    /** Squeeze Band: where the content goes (fractions of the screen); null = full screen. */
+    private val onSqueeze: (android.graphics.RectF?) -> Unit = {},
+    /** Squeeze Band: a sponsor image finished its turn (counted like a play). */
+    private val onBandPlayed: (contentId: String, title: String, ms: Long) -> Unit = { _, _, _ -> },
+) {
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var json = ""
@@ -43,6 +50,7 @@ class OverlayLayer(private val activity: Activity, private val baseUrl: () -> St
         active = hasOverlays
         val v = view() ?: return
         if (!active) {
+            onSqueeze(null)
             v.visibility = View.GONE
             if (loaded) push()
             if (wasActive) AppLog.i("Screen overlays off")
@@ -53,7 +61,7 @@ class OverlayLayer(private val activity: Activity, private val baseUrl: () -> St
         if (loaded) push() else load()
     }
 
-    fun hide() { web?.visibility = View.GONE }
+    fun hide() { web?.visibility = View.GONE; onSqueeze(null) }
     fun show() { if (active) web?.visibility = View.VISIBLE }
 
     fun release() {
@@ -73,6 +81,23 @@ class OverlayLayer(private val activity: Activity, private val baseUrl: () -> St
         web?.evaluateJavascript("window.__spaceqOverlay&&window.__spaceqOverlay(${JSONObject.quote(json)})", null)
     }
 
+    /** Called from /player-overlay (JS thread): hand over to the main thread. */
+    private inner class Bridge {
+        @android.webkit.JavascriptInterface
+        fun squeeze(x: Double, y: Double, w: Double, h: Double) {
+            val full = x <= 0.001 && y <= 0.001 && w >= 0.999 && h >= 0.999
+            val r = if (full || !(w > 0.2 && h > 0.2)) null
+            else android.graphics.RectF(x.toFloat(), y.toFloat(), (x + w).toFloat().coerceAtMost(1f), (y + h).toFloat().coerceAtMost(1f))
+            main.post { if (active || r == null) onSqueeze(r) }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun bandPlayed(contentId: String, title: String, ms: Double) {
+            if (contentId.isBlank() || ms < 1000) return
+            main.post { onBandPlayed(contentId.take(128), title.take(160), ms.toLong()) }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun create(): WebView? = try {
         WebView(activity).apply {
@@ -89,6 +114,7 @@ class OverlayLayer(private val activity: Activity, private val baseUrl: () -> St
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             webChromeClient = WebChromeClient()
+            addJavascriptInterface(Bridge(), "SpaceQOverlay")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     CmsWeb.intercept(activity, baseUrl(), request)

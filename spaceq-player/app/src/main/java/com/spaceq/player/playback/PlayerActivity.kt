@@ -125,7 +125,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         rotated.addView(overlay)
         root.addView(rotated, FrameLayout.LayoutParams(-1, -1))
         // Feature Editor overlays (ticker, frame, cube, mascot, QR), above the content.
-        overlays = OverlayLayer(this) { Config.baseUrl(this) }
+        overlays = OverlayLayer(this, { Config.baseUrl(this) }, ::squeezeTo, ::recordBandPlay)
         overlays.view()?.let { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         // "Turn screen off" from the CMS: covers everything, fully black.
         sleepCover = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
@@ -198,6 +198,62 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ squeeze band
+
+    private var squeezeAnim: android.animation.ValueAnimator? = null
+    private var squeezeNow = RectF(0f, 0f, 1f, 1f)
+
+    /**
+     * Squeeze Band: move the whole content area into [target] (fractions of the screen), or back
+     * to full screen. Done with layout bounds (not view scaling) so the video surface follows.
+     */
+    private fun squeezeTo(target: RectF?) {
+        val to = target ?: RectF(0f, 0f, 1f, 1f)
+        if (to == squeezeNow && squeezeAnim == null) return
+        squeezeAnim?.cancel()
+        val from = RectF(squeezeNow)
+        AppLog.i(if (target == null) "Squeeze band off: content full screen" else "Squeeze band on")
+        squeezeAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 600
+            interpolator = android.view.animation.DecelerateInterpolator()
+            var lastStep = -1
+            addUpdateListener { a ->
+                val f = a.animatedFraction
+                val step = (f * 12).toInt()          // ~12 relayouts: smooth enough, light on the TV
+                if (step == lastStep && f < 1f) return@addUpdateListener
+                lastStep = step
+                squeezeNow = RectF(from.left + (to.left - from.left) * f, from.top + (to.top - from.top) * f,
+                    from.right + (to.right - from.right) * f, from.bottom + (to.bottom - from.bottom) * f)
+                placeContent(squeezeNow)
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { squeezeAnim = null; squeezeNow = RectF(to); placeContent(to) }
+            })
+            start()
+        }
+    }
+
+    private fun placeContent(r: RectF) {
+        val root = rotated.parent as? View ?: return
+        val w = root.width; val h = root.height
+        if (w <= 0 || h <= 0) return
+        val lp = rotated.layoutParams as FrameLayout.LayoutParams
+        val l = Math.round(w * r.left); val t = Math.round(h * r.top)
+        lp.leftMargin = l; lp.topMargin = t
+        lp.width = Math.round(w * r.right) - l; lp.height = Math.round(h * r.bottom) - t
+        if (r.left <= 0f && r.top <= 0f && r.right >= 1f && r.bottom >= 1f) { lp.width = -1; lp.height = -1 }
+        rotated.layoutParams = lp
+    }
+
+    private fun recordBandPlay(contentId: String, title: String, ms: Long) {
+        val m = manifest ?: return
+        val start = TrustedClock.now() - ms
+        sync.playLog.record(PlayEvent(
+            contentId = contentId, playlistId = "squeeze-band", title = title, type = "IMAGE",
+            startedAt = start, durationMs = ms, day = ScheduleResolver.localDay(m.timezone, start),
+        ))
     }
 
     // ------------------------------------------------------------------ split-screen zones
