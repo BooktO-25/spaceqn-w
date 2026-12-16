@@ -12,6 +12,8 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.NetworkInterface
 import java.util.Locale
 import java.util.TimeZone
@@ -19,6 +21,7 @@ import java.util.TimeZone
 /** Read-only facts about the TV box, shown on the "Device info" screen. Never throws. */
 object DeviceInfo {
 
+    /** Call off the main thread: probes the ADB network port. */
     fun text(ctx: Context): String = buildString {
         fun line(k: String, v: () -> String) = appendLine("$k: ${runCatching(v).getOrElse { "unknown" }}")
 
@@ -34,7 +37,38 @@ object DeviceInfo {
         line("USB debugging (ADB)") { onOff(adb) }
         line("Wireless debugging") { onOff(wifiAdb) }
         line("Developer options") { onOff(dev) }
-        if (adb == 1 || wifiAdb == 1) appendLine("  ⚠ Debugging is ON: anyone on the same network/USB can control this TV. Turn it off in Developer options when not needed.")
+        val port = adbPortOpen()
+        line("ADB network port 5555") { if (port) "OPEN" else "closed" }
+
+        appendLine()
+        appendLine("— REMOTE CONTROL FROM CLAUDE (computer) —")
+        val ip = ipAddresses().firstOrNull()?.substringBefore(" ")
+        when {
+            port && ip != null -> {
+                appendLine("✅ READY: Claude can control this TV now.")
+                appendLine("   On the computer (same Wi-Fi), Claude runs:  adb connect $ip:5555")
+                appendLine("   First time: accept \"Allow USB debugging?\" on this TV (tick 'Always allow').")
+            }
+            wifiAdb == 1 -> {
+                appendLine("◐ Wireless debugging is ON (Android 11+ uses a pairing code, not port 5555).")
+                appendLine("   Open Developer options → Wireless debugging → 'Pair device with pairing code'")
+                appendLine("   and give Claude the IP:port and the 6-digit code shown there.")
+            }
+            adb == 1 -> {
+                appendLine("◐ USB debugging is ON but network port 5555 is closed.")
+                appendLine("   In Developer options turn on 'Network debugging' / 'ADB over network' if your TV has it,")
+                appendLine("   or connect the TV by USB once and Claude runs:  adb tcpip 5555")
+            }
+            dev == 1 -> {
+                appendLine("✗ NOT READY: Developer options are on, but USB debugging is OFF.")
+                appendLine("   Press 'Developer options' below → turn on USB debugging (and Network debugging if listed).")
+            }
+            else -> {
+                appendLine("✗ NOT READY: Developer options are hidden.")
+                appendLine("   Press 'Developer options' below → it opens About → click 'Build' 7 times → come back and press it again.")
+            }
+        }
+        if (adb == 1 || wifiAdb == 1) appendLine("   ⚠ While debugging is on, anyone on this Wi-Fi can control the TV. Turn it off when done.")
 
         appendLine()
         appendLine("— MEMORY —")
@@ -71,6 +105,13 @@ object DeviceInfo {
         line("Time zone") { TimeZone.getDefault().id }
         line("Android ID") { Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: "—" }
     }
+
+    fun developerOptionsOn(ctx: Context) = globalInt(ctx, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == 1
+
+    /** True when adbd is listening on TCP 5555 (adb tcpip / network debugging). Blocking: call off the main thread. */
+    fun adbPortOpen(port: Int = 5555): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 400); true }
+    }.getOrDefault(false)
 
     /** One line for the main status screen. */
     fun summary(ctx: Context): String = runCatching {
