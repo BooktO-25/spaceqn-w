@@ -68,7 +68,9 @@ class Updater(private val context: Context, private val api: CmsApi) {
         val file = readyFile ?: return
         if (forced || lastPromptAt == 0L || now - lastPromptAt > PROMPT_EVERY_MS) {
             lastPromptAt = now
-            prompt(file)
+            // Automatic updates never pop Android's install screen over the ads; only a deliberate
+            // "Install update now" (TV menu or CMS) may show it.
+            prompt(file, manual = forced)
         }
     }
 
@@ -76,7 +78,7 @@ class Updater(private val context: Context, private val api: CmsApi) {
     fun installNow(cred: Credential) {
         lastCheckAt = SystemClock.elapsedRealtime()
         if (readyFile == null) check(cred)
-        readyFile?.let { prompt(it) }
+        readyFile?.let { prompt(it, manual = true) }
     }
 
     fun readyVersionName(): String = readyVersion
@@ -115,7 +117,7 @@ class Updater(private val context: Context, private val api: CmsApi) {
         }
     }
 
-    private fun prompt(file: File) {
+    private fun prompt(file: File, manual: Boolean) {
         if (!installAllowed()) {
             state = "update $readyVersion ready: allow 'Install unknown apps' for SpaceQ Player"
             AppLog.w("Can't prompt for the update: 'Install unknown apps' is not allowed")
@@ -125,6 +127,8 @@ class Updater(private val context: Context, private val api: CmsApi) {
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             params.setAppPackageName(context.packageName)
+            // Android 12+: update silently when the system allows it (app updating itself).
+            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val sessionId = installer.createSession(params)
             installer.openSession(sessionId).use { session ->
                 session.openWrite("spaceq-player.apk", 0, file.length()).use { out ->
@@ -132,11 +136,12 @@ class Updater(private val context: Context, private val api: CmsApi) {
                     session.fsync(out)
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                val pi = PendingIntent.getBroadcast(context, 77, Intent(context, InstallResultReceiver::class.java), flags)
+                val pi = PendingIntent.getBroadcast(context, if (manual) 78 else 77,
+                    Intent(context, InstallResultReceiver::class.java).putExtra(InstallResultReceiver.EXTRA_MANUAL, manual), flags)
                 session.commit(pi.intentSender)
             }
-            state = "update $readyVersion: waiting for Install on the TV"
-            AppLog.i("Showing the install prompt for $readyVersion")
+            state = if (manual) "update $readyVersion: waiting for Install on the TV" else "update $readyVersion: installing quietly"
+            AppLog.i(if (manual) "Showing the install prompt for $readyVersion" else "Trying a quiet install of $readyVersion")
         } catch (t: Throwable) {
             state = "update prompt failed: ${t.message}".take(150)
             AppLog.w("Could not start the update install", t)
@@ -184,6 +189,11 @@ class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                if (!intent.getBooleanExtra(EXTRA_MANUAL, false)) {
+                    // Automatic update needs a button press on this TV: don't cover the ads with it.
+                    AppLog.i("Update ready but this TV needs a confirm: use More… → 'Install app update now' or 'Install update' in the CMS")
+                    return
+                }
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 // Give whoever is at the TV 3 minutes to press Install before the ads come back.
@@ -198,4 +208,6 @@ class InstallResultReceiver : BroadcastReceiver() {
             else -> AppLog.w("App update not installed (status $status): ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
         }
     }
+
+    companion object { const val EXTRA_MANUAL = "manual" }
 }

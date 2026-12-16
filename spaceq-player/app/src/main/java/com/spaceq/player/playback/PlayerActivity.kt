@@ -509,7 +509,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.action == MotionEvent.ACTION_DOWN) {
+        if (ev.action == MotionEvent.ACTION_DOWN && remoteUnlocked()) {
             val corner = 120 * resources.displayMetrics.density
             if (ev.x < corner && ev.y < corner && tapCount(cornerTaps) >= 5) { cornerTaps.clear(); showStatus() }
         }
