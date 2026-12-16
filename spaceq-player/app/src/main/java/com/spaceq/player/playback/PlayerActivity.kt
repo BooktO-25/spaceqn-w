@@ -600,7 +600,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         val cmsKeep = PlayerHub.remoteKeepOnTop
         val cmsDelay = PlayerHub.remoteComeBackSeconds
         val items = arrayOf(
-            "Device info (IP, debugging, RAM, storage)",
+            "Device info & remote control (IP, debugging, port 5555, RAM, storage)",
             "Re-pair this TV (shows a new code)",
             "Change CMS address",
             "Keep player on top: ${if (cmsKeep != null) "${if (cmsKeep) "ON" else "OFF"} (set from CMS)" else if (keep) "ON" else "OFF"}",
@@ -634,15 +634,34 @@ class PlayerActivity : Activity(), Stage.Callbacks {
     @Suppress("DEPRECATION")
     private fun showDeviceInfo() {
         val st = PlayerHub.status.value
-        val text = "Display ID: ${st.deviceId.ifBlank { "not registered" }} · App v${Config.appVersion}\n\n" +
-            com.spaceq.player.core.DeviceInfo.text(this)
-        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-            .setTitle("Device info")
-            .setMessage(text)
-            .setPositiveButton("Close", null)
-            .setNeutralButton("Refresh") { _, _ -> showDeviceInfo() }
-            .setNegativeButton("Back") { _, _ -> showMore() }
-            .showAutoClose()
+        val ctx = applicationContext
+        // The port probe opens a socket, so build the text off the main thread.
+        Thread {
+            val body = runCatching { com.spaceq.player.core.DeviceInfo.text(ctx) }.getOrElse { "Could not read device info: ${it.message}" }
+            val text = "Display ID: ${st.deviceId.ifBlank { "not registered" }} · App v${Config.appVersion}\n\n$body"
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle("Device info")
+                    .setMessage(text)
+                    .setPositiveButton("Close", null)
+                    .setNeutralButton("Refresh") { _, _ -> showDeviceInfo() }
+                    .setNegativeButton("Developer options") { _, _ -> openDeveloperOptions() }
+                    .showAutoClose()
+            }
+        }.start()
+    }
+
+    /** Opens Developer options, or About (to tap Build 7 times) when they are still hidden. Player pauses 10 min. */
+    private fun openDeveloperOptions() {
+        PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 10 * 60_000
+        val dev = com.spaceq.player.core.DeviceInfo.developerOptionsOn(this)
+        val tries = if (dev) listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, Settings.ACTION_SETTINGS)
+                    else listOf(Settings.ACTION_DEVICE_INFO_SETTINGS, Settings.ACTION_SETTINGS)
+        AppLog.i(if (dev) "Opening Developer options from the TV" else "Opening About: click Build 7 times to unlock Developer options")
+        for (a in tries) {
+            try { startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Throwable) {}
+        }
     }
 
     @Suppress("DEPRECATION")
