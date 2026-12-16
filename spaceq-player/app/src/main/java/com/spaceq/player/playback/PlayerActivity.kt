@@ -105,6 +105,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Config.recordBootShown(this, SystemClock.elapsedRealtime())
         @Suppress("DEPRECATION")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_FULLSCREEN or
@@ -601,6 +602,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         val cmsDelay = PlayerHub.remoteComeBackSeconds
         val items = arrayOf(
             "Device info & remote control (IP, debugging, port 5555, RAM, storage)",
+            "Start on boot: ${if (Config.startOnBoot(this)) "ON" else "OFF"}",
             "Re-pair this TV (shows a new code)",
             "Change CMS address",
             "Keep player on top: ${if (cmsKeep != null) "${if (cmsKeep) "ON" else "OFF"} (set from CMS)" else if (keep) "ON" else "OFF"}",
@@ -616,15 +618,16 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showDeviceInfo()
-                    1 -> confirmRepair()
-                    2 -> editBaseUrl()
-                    3 -> if (cmsKeep != null) cmsManaged() else Config.setKeepOnTop(this, !keep)
-                    4 -> if (cmsDelay != null) cmsManaged() else chooseComeBackDelay()
-                    5 -> openOverlaySettings()
-                    6 -> openAndroidSettings()
-                    7 -> { PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 3 * 60_000; sync.installUpdateNow() }
-                    8 -> sync.updater.openInstallPermissionSettings()
-                    9 -> com.spaceq.player.service.PowerControl.requestAdmin(this)
+                    1 -> showStartOnBoot()
+                    2 -> confirmRepair()
+                    3 -> editBaseUrl()
+                    4 -> if (cmsKeep != null) cmsManaged() else Config.setKeepOnTop(this, !keep)
+                    5 -> if (cmsDelay != null) cmsManaged() else chooseComeBackDelay()
+                    6 -> openOverlaySettings()
+                    7 -> openAndroidSettings()
+                    8 -> { PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 3 * 60_000; sync.installUpdateNow() }
+                    9 -> sync.updater.openInstallPermissionSettings()
+                    10 -> com.spaceq.player.service.PowerControl.requestAdmin(this)
                 }
             }
             .setNegativeButton("Back", null)
@@ -650,6 +653,51 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                     .showAutoClose()
             }
         }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showStartOnBoot() {
+        val on = Config.startOnBoot(this)
+        val overlayOk = Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this)
+        val fmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.US)
+        val text = buildString {
+            appendLine("Start on boot: ${if (on) "ON — the player opens by itself when the TV is switched on" else "OFF — the player will NOT open after power-on"}")
+            appendLine()
+            val b = Config.lastBoot(this@PlayerActivity)
+            if (b == null) appendLine("Last power-on: not recorded yet (switch the TV off and on once to test).")
+            else {
+                appendLine("Last power-on: ${fmt.format(Date(b.at))}")
+                appendLine("  Android told the player ${b.triggerUptime / 1000} s after power-on (${b.action})")
+                if (b.shownUptime > 0) appendLine("  Player was on screen ${b.shownUptime / 1000} s after power-on ✓")
+                else appendLine("  ⚠ The player did not open by itself that time (opened by hand or not at all)")
+            }
+            appendLine()
+            appendLine("Needed for this TV:")
+            appendLine("  • Display over other apps: ${if (overlayOk) "allowed ✓" else "NOT allowed ✗ (Android ${Build.VERSION.RELEASE} blocks opening at boot without it)"}")
+            appendLine("  • Some TVs (Mi/Xiaomi, Hisense, TCL…) also have 'Autostart' or 'App auto-launch' in Settings → Apps → SpaceQ Player. If the player doesn't open after power-on, turn that on.")
+            appendLine("  • Power-on with a smart plug: set the TV's 'Power on behaviour' to 'Always on' so it boots when power returns.")
+        }
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Start on boot")
+            .setMessage(text)
+            .setPositiveButton(if (on) "Turn OFF" else "Turn ON") { _, _ ->
+                Config.setStartOnBoot(this, !on)
+                AppLog.i("Start on boot turned ${if (!on) "ON" else "OFF"} on the TV")
+                showStartOnBoot()
+            }
+            .setNeutralButton(if (overlayOk) "App settings" else "Allow overlay") { _, _ ->
+                if (overlayOk) openAppSettings() else openOverlaySettings()
+            }
+            .setNegativeButton("Back") { _, _ -> showMore() }
+            .showAutoClose()
+    }
+
+    /** Android's page for this app (where some TVs keep Autostart). Player pauses 10 min. */
+    private fun openAppSettings() {
+        PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 10 * 60_000
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) { openAndroidSettings() }
     }
 
     /** Opens Developer options, or About (to tap Build 7 times) when they are still hidden. Player pauses 10 min. */

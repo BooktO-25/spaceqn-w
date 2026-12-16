@@ -243,7 +243,14 @@ class PlayerService : Service() {
 /** Starts everything on power-on (and after an app update). */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        AppLog.i("Start trigger: ${intent.action}")
+        val action = intent.action ?: ""
+        val isUpdate = action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (!isUpdate && !Config.startOnBoot(context)) {
+            AppLog.i("Power-on ($action): 'Start on boot' is OFF, not opening the player")
+            return
+        }
+        if (!isUpdate) Config.recordBootTrigger(context, action.substringAfterLast('.'), SystemClock.elapsedRealtime())
+        AppLog.i("Start trigger: $action (${SystemClock.elapsedRealtime() / 1000}s after power-on)")
         PlayerService.start(context)
         PlayerService.launchPlayer(context)
     }
