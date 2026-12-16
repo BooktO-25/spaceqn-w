@@ -571,6 +571,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             appendLine("App: v${Config.appVersion} (build ${sync.updater.currentVersionCode}) · CMS: ${Config.baseUrl(this@PlayerActivity)}")
             appendLine("App update: ${sync.updater.state}")
             appendLine("Network: ${if (sync.isOnline()) "connected" else "OFFLINE"} · CMS reachable: ${if (st.online) "yes" else "no"}")
+            appendLine(com.spaceq.player.core.DeviceInfo.summary(this@PlayerActivity))
             appendLine("Last sync: ${t(st.lastManifestAt)} · Last report: ${t(st.lastReportAt)}")
             appendLine("Media: ${st.assetsReady}/${st.assetsTotal} ready, ${st.assetsDownloading} downloading, ${st.assetsFailed} failed")
             appendLine("Storage: ${media.usedBytes() / 1_048_576} MB used, ${media.freeBytes() / 1_048_576} MB free")
@@ -599,6 +600,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
         val cmsKeep = PlayerHub.remoteKeepOnTop
         val cmsDelay = PlayerHub.remoteComeBackSeconds
         val items = arrayOf(
+            "Device info (IP, debugging, RAM, storage)",
             "Re-pair this TV (shows a new code)",
             "Change CMS address",
             "Keep player on top: ${if (cmsKeep != null) "${if (cmsKeep) "ON" else "OFF"} (set from CMS)" else if (keep) "ON" else "OFF"}",
@@ -613,18 +615,33 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             .setTitle("Player settings")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> confirmRepair()
-                    1 -> editBaseUrl()
-                    2 -> if (cmsKeep != null) cmsManaged() else Config.setKeepOnTop(this, !keep)
-                    3 -> if (cmsDelay != null) cmsManaged() else chooseComeBackDelay()
-                    4 -> openOverlaySettings()
-                    5 -> openAndroidSettings()
-                    6 -> { PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 3 * 60_000; sync.installUpdateNow() }
-                    7 -> sync.updater.openInstallPermissionSettings()
-                    8 -> com.spaceq.player.service.PowerControl.requestAdmin(this)
+                    0 -> showDeviceInfo()
+                    1 -> confirmRepair()
+                    2 -> editBaseUrl()
+                    3 -> if (cmsKeep != null) cmsManaged() else Config.setKeepOnTop(this, !keep)
+                    4 -> if (cmsDelay != null) cmsManaged() else chooseComeBackDelay()
+                    5 -> openOverlaySettings()
+                    6 -> openAndroidSettings()
+                    7 -> { PlayerHub.watchdogSuspendedUntil = SystemClock.elapsedRealtime() + 3 * 60_000; sync.installUpdateNow() }
+                    8 -> sync.updater.openInstallPermissionSettings()
+                    9 -> com.spaceq.player.service.PowerControl.requestAdmin(this)
                 }
             }
             .setNegativeButton("Back", null)
+            .showAutoClose()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showDeviceInfo() {
+        val st = PlayerHub.status.value
+        val text = "Display ID: ${st.deviceId.ifBlank { "not registered" }} · App v${Config.appVersion}\n\n" +
+            com.spaceq.player.core.DeviceInfo.text(this)
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Device info")
+            .setMessage(text)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Refresh") { _, _ -> showDeviceInfo() }
+            .setNegativeButton("Back") { _, _ -> showMore() }
             .showAutoClose()
     }
 
