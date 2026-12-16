@@ -32,6 +32,36 @@ object Config {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("keep_on_top", on).commit()
     }
 
+    /** Open the player automatically when the TV powers on. Default ON. */
+    fun startOnBoot(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("start_on_boot", true)
+
+    fun setStartOnBoot(c: Context, on: Boolean) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("start_on_boot", on).commit()
+    }
+
+    /** Remembers the last power-on start so the "Start on boot" screen can show how it went. */
+    fun recordBootTrigger(c: Context, action: String, uptimeMs: Long) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong("boot_at", System.currentTimeMillis()).putString("boot_action", action)
+            .putLong("boot_uptime", uptimeMs).putLong("boot_shown_uptime", -1).putBoolean("boot_pending", true).commit()
+    }
+
+    /** Called when the player screen opens: if a power-on start is pending, record when it appeared. */
+    fun recordBootShown(c: Context, uptimeMs: Long) {
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!p.getBoolean("boot_pending", false)) return
+        p.edit().putLong("boot_shown_uptime", uptimeMs).putBoolean("boot_pending", false).commit()
+    }
+
+    data class BootRecord(val at: Long, val action: String, val triggerUptime: Long, val shownUptime: Long)
+
+    fun lastBoot(c: Context): BootRecord? {
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val at = p.getLong("boot_at", 0L); if (at <= 0) return null
+        return BootRecord(at, p.getString("boot_action", "") ?: "", p.getLong("boot_uptime", 0), p.getLong("boot_shown_uptime", -1))
+    }
+
     /** Seconds to wait before bringing the player back. Default 10. */
     val COME_BACK_OPTIONS = intArrayOf(5, 10, 30, 60, 300)
 
