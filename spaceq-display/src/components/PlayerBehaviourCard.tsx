@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { doc, updateDoc, deleteField } from 'firebase/firestore';
 import { Download, Power, RotateCcw, ShieldAlert, ShieldCheck, Lock, Unlock } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
@@ -37,6 +37,10 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
   const managed = typeof device.playerKeepOnTop === 'boolean' || typeof device.playerComeBackSeconds === 'number';
   const keep = device.playerKeepOnTop ?? device.playerStatus?.keepOnTop ?? true;
   const delay = device.playerComeBackSeconds ?? device.playerStatus?.comeBackSeconds ?? 10;
+  const soundOn = device.playerSoundOn === true;
+  const volume = typeof device.playerVolume === 'number' ? device.playerVolume : 30;
+  const [volDraft, setVolDraft] = useState(volume);
+  useEffect(() => { setVolDraft(volume); }, [volume]);
   const overlay = device.playerStatus?.overlayAllowed;
 
   const save = async (patch: Record<string, unknown>, msg: string) => {
@@ -94,6 +98,34 @@ export const PlayerBehaviourCard: React.FC<{ device: Device }> = ({ device }) =>
             {DELAYS.map(s => <option key={s} value={s}>{label(s)}</option>)}
           </select>
         </label>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">Sound</div>
+            <div className="text-[11px] text-slate-500">Muted by default. When on, videos play at the volume below (default 30).</div>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-600 overflow-hidden text-sm">
+            <button type="button" disabled={saving} onClick={() => save({ playerSoundOn: false }, 'Sound muted on this screen.')}
+              className={`px-3 py-1.5 ${!soundOn ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''}`}>Mute</button>
+            <button type="button" disabled={saving} onClick={() => save({ playerSoundOn: true, playerVolume: volume }, `Sound on at ${volume}.`)}
+              className={`px-3 py-1.5 ${soundOn ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''}`}>On</button>
+          </div>
+        </div>
+        <div className={`mt-3 flex items-center gap-3 ${soundOn ? '' : 'opacity-40 pointer-events-none'}`}>
+          <span className="text-xs text-slate-500 w-14">Volume</span>
+          <input type="range" min={0} max={100} step={5} value={volDraft}
+            onChange={e => setVolDraft(Number(e.target.value))}
+            onMouseUp={() => volDraft !== volume && save({ playerVolume: volDraft }, `Volume set to ${volDraft}.`)}
+            onTouchEnd={() => volDraft !== volume && save({ playerVolume: volDraft }, `Volume set to ${volDraft}.`)}
+            onKeyUp={() => volDraft !== volume && save({ playerVolume: volDraft }, `Volume set to ${volDraft}.`)}
+            className="flex-1 accent-indigo-600" />
+          <span className="text-sm font-semibold w-8 text-right">{volDraft}</span>
+          <button type="button" disabled={saving || volume === 30} onClick={() => { setVolDraft(30); save({ playerVolume: 30 }, 'Volume reset to 30.'); }}
+            className="text-xs underline text-slate-500 disabled:opacity-40">Reset to 30</button>
+        </div>
+        <div className="mt-2 text-[11px] text-slate-500">Changes reach the TV within a minute. Staff can still adjust with the TV remote's volume keys.</div>
       </div>
 
       {/* Screen power controls hidden: TVs are switched on/off by smart plugs, and the CMS only

@@ -155,6 +155,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 applyZones(m.manifest)
                 rotated.rotationDegrees = m.manifest.rotation
                 stage.stageRotation = m.manifest.rotation
+                applySound(m.manifest)
                 overlays.update(m.manifest.overlaysJson, m.manifest.hasOverlays)
                 if (current == null && pendingSlot == null) kick()
             }
@@ -280,6 +281,7 @@ class PlayerActivity : Activity(), Stage.Callbacks {
                 rects += RectF(z.x, z.y, z.x + z.w, z.y + z.h)
                 val needsWeb = key.split("|").firstOrNull { it.startsWith("${z.index}:") }?.endsWith(":true") == true
                 subZones += SubZone(this, z.index, box, { Config.baseUrl(this) }, sync, needsWeb, allowVideo = z.index == m!!.videoZoneIndex)
+                subZones.last().setVolume(if (m!!.soundOn) 1f else 0f)
             }
             zones.setRects(rects)
             mainZoneVideos = list.isEmpty() || m?.videoZoneIndex == 0
@@ -632,6 +634,28 @@ class PlayerActivity : Activity(), Stage.Callbacks {
             }
             .setNegativeButton("Back", null)
             .showAutoClose()
+    }
+
+    /** Last sound setting applied, so the TV remote's volume keys aren't overridden every sync. */
+    private var appliedSound: Pair<Boolean, Int>? = null
+
+    /**
+     * Sound from the CMS. Muted: the video player is silent. On: the player plays at full level and the
+     * TV's media volume is set to the CMS value (0–100) once, each time the CMS setting changes.
+     */
+    private fun applySound(m: com.spaceq.player.model.Manifest) {
+        val v = if (m.soundOn) 1f else 0f
+        stage.setVolume(v); subZones.forEach { it.setVolume(v) }
+        val now = m.soundOn to m.volume
+        if (now == appliedSound) return
+        appliedSound = now
+        if (m.soundOn) runCatching {
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(max * m.volume / 100f), 0)
+            AppLog.i("Sound ON from CMS at ${m.volume}")
+        }.onFailure { AppLog.w("Could not set TV volume", it) }
+        else AppLog.i("Sound muted from CMS")
     }
 
     @Suppress("DEPRECATION")

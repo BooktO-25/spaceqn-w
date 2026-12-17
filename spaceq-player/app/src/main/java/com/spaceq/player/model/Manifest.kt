@@ -18,6 +18,9 @@ data class Manifest(
     val autoUpdate: Boolean,
     /** Remote menus allowed until this server time (ms); 0 = locked. */
     val remoteUnlockUntil: Long,
+    /** Sound from the CMS: muted unless soundOn; volume 0–100 (default 30). */
+    val soundOn: Boolean = false,
+    val volume: Int = 30,
     val updateCommandId: String,
     /** "Turn screen on/off" from the CMS; each command has a new id. */
     val powerCommandId: String,
@@ -76,6 +79,8 @@ data class Manifest(
                 comeBackSeconds = if (dev.has("comeBackSeconds") && !dev.isNull("comeBackSeconds")) dev.optInt("comeBackSeconds").coerceIn(5, 3600) else null,
                 autoUpdate = dev.optBoolean("autoUpdate", true),
                 remoteUnlockUntil = dev.optLong("remoteUnlockUntil", 0L),
+                soundOn = dev.optBoolean("soundOn", false),
+                volume = dev.optInt("volume", 30).coerceIn(0, 100),
                 updateCommandId = dev.optString("updateCommandId"),
                 powerCommandId = dev.optString("powerCommandId"),
                 powerAction = dev.optString("powerAction"),

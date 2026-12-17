@@ -85,6 +85,9 @@ class Stage(
     /** The video view the player is currently drawing into. */
     private var videoView: PlayerView = surfaceVideo
 
+    /** 0 = silent (default), 1 = full player volume; the TV's own volume sets the actual loudness. */
+    fun setVolume(v: Float) { player.volume = v.coerceIn(0f, 1f) }
+
     /** Screen rotation from the CMS; anything but 0 needs the TextureView. */
     var stageRotation: Int = 0
     private val imageA = newImageView()
