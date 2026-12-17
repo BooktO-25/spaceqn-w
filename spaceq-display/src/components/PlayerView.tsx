@@ -357,6 +357,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                   {panePlaylists.map((pl, i) => (
                     <div key={i} className="bg-slate-950 min-w-0 min-h-0" style={{ gridArea: `z${i + 1}` }}>
                       <PlayerPane
+                    volume={device.playerSoundOn === true ? (typeof device.playerVolume === 'number' ? device.playerVolume : 30) / 100 : 0}
                         playlist={pl}
                         contents={contents}
                         zoneLabel={`Zone ${i + 1}`}
@@ -374,6 +375,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
               {panePlaylists.map((pl, i) => (
                 <div key={i} className="bg-slate-950 min-w-0 min-h-0">
                   <PlayerPane
+                    volume={device.playerSoundOn === true ? (typeof device.playerVolume === 'number' ? device.playerVolume : 30) / 100 : 0}
                     playlist={pl}
                     contents={contents}
                     zoneLabel={`Zone ${i + 1}`}
@@ -395,6 +397,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                 )}
                 <div className="min-w-0 min-h-0" style={{ flexGrow: weight, flexBasis: 0 }}>
                   <PlayerPane
+                    volume={device.playerSoundOn === true ? (typeof device.playerVolume === 'number' ? device.playerVolume : 30) / 100 : 0}
                     playlist={pl}
                     contents={contents}
                     zoneLabel={isSplit ? `Zone ${i + 1}` : undefined}

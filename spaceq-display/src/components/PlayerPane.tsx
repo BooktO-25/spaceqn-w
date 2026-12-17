@@ -21,6 +21,8 @@ interface PlayerPaneProps {
   /** Fires once for EVERY playlist slot that starts (every zone, and also when the
    * same asset repeats, e.g. a one-item playlist). Used for the per-asset play log. */
   onAssetPlay?: (event: { contentId: string; title: string; durationSeconds: number }) => void;
+  /** 0 = muted (default), otherwise 0–1. Browsers may block sound until someone clicks the page. */
+  volume?: number;
 }
 
 // 1x1 black pixel: stops the browser/WebView drawing its own white play-icon placeholder.
@@ -64,7 +66,7 @@ function keepVideoPlaying(v: HTMLVideoElement | null) {
   };
 }
 
-export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart, onAssetPlay }) => {
+export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onStatusChange, zoneLabel, onPlaybackStart, onAssetPlay, volume = 0 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playbackOrder, setPlaybackOrder] = useState<number[]>([]);
   const [orderCursor, setOrderCursor] = useState(0);
@@ -318,7 +320,14 @@ export const PlayerPane: React.FC<PlayerPaneProps> = ({ playlist, contents, onSt
               key={`${activeContent.id}:${activeContent.updatedAt || activeContent.url}`}
               src={cacheBustMediaUrl(optimizeMediaUrl(activeContent.url, 'VIDEO'), activeContent.updatedAt)}
               autoPlay
-              muted
+              muted={!(volume > 0)}
+              onLoadedMetadata={e => {
+                const v = e.currentTarget;
+                v.volume = Math.min(1, Math.max(0, volume));
+                v.muted = !(volume > 0);
+                // Browsers refuse autoplay with sound until the page is clicked: fall back to muted.
+                if (volume > 0) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+              }}
               loop
               playsInline
               preload="auto"

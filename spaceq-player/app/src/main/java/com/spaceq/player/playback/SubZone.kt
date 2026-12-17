@@ -35,6 +35,8 @@ class SubZone(
 ) : Stage.Callbacks {
     private val handler = Handler(Looper.getMainLooper())
     private val stage = Stage(activity, container, baseUrl, this, withWeb)
+
+    fun setVolume(v: Float) = stage.setVolume(v)
     private val engine = PlaybackEngine { isPlayable(it) }
     private var manifest: Manifest? = null
     private var current: Slot? = null
